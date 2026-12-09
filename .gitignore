@@ -37,3 +37,7 @@ logs/
 
 # llm
 skills/*
+
+# Zelos recordings
+traces/
+*.trz

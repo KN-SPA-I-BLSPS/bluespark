@@ -9,6 +9,7 @@ from math import hypot
 import py_trees
 
 from bluespark_autonomy.pid.axis_controller import AxisController
+from bluespark_autonomy.instrumentation import trace_rc_cmd
 from bluespark_interfaces.srv import SetRCOverride
 
 """
@@ -22,7 +23,7 @@ class BaseRCBehaviour(py_trees.behaviour.Behaviour):
         super().__init__(name=name)
         self.active_axes = active_axes
         self.clients = {}
-        self.axis_controller = AxisController()
+        self.axis_controller = AxisController(owner=name)
 
     def setup(self, **kwargs):
         try:
@@ -35,9 +36,11 @@ class BaseRCBehaviour(py_trees.behaviour.Behaviour):
             self.logger.error(f"[{self.name}] ROS 2 node reference missing in setup()!")
 
     def _send_single_pwm(self, axis, pwm_value):
-        if axis in self.clients and self.clients[axis].service_is_ready():
+        sent = axis in self.clients and self.clients[axis].service_is_ready()
+        if sent:
             req = SetRCOverride.Request(pwm_value=int(pwm_value))
             self.clients[axis].call_async(req)
+        trace_rc_cmd(self.name, axis, pwm_value, sent)
 
     def terminate(self, new_status):
         for axis in self.active_axes:

@@ -12,6 +12,7 @@
     <exec_depend>bluespark_vision</exec_depend>
     <exec_depend>bluespark_control</exec_depend>
     <exec_depend>bluespark_autonomy</exec_depend>
+    <exec_depend>bluespark_telemetry</exec_depend>
     <exec_depend>mavros</exec_depend>
     <exec_depend>ros2launch</exec_depend>
     <!-- Used by the launch files and bluespark_bringup/launch_exit.py -->

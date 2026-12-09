@@ -38,6 +38,10 @@ dependencies = [
     "adafruit-blinka",
     "adafruit-circuitpython-pca9685",
     "adafruit-circuitpython-motor",
+    # Zelos tracing (src/bluespark_telemetry); optional at runtime (ZELOS_ENABLED=1)
+    "zelos-sdk==0.0.14",
+    # pyarrow 26+ requires NumPy 2; the image pins numpy<2.
+    "pyarrow>=18,<26",
 ]
 
 [project.optional-dependencies]
