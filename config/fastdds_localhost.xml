@@ -11,18 +11,15 @@
   Fast DDS to 127.0.0.1).
 
   This profile keeps all ROS traffic on 127.0.0.1 and shared memory, which never go
-  away. Side effect: ROS on other machines (a laptop, camera Pis) cannot see this
-  Pi's topics. SSH + `docker exec` / ./bs work as before.
-  NOT for prod with several Pis: they need the wired network.
--->
+  away.-->
 <profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
   <transport_descriptors>
     <transport_descriptor>
       <transport_id>udp_localhost</transport_id>
       <type>UDPv4</type>
-      <!-- Multicast does not work on lo, so processes find each other only via the
-           initial peers below, trying this many participant slots (one per ROS
-           process). Default is 4, too few for the stack + CLI calls + a mission. -->
+      <!-- Multicast is not enabled on lo by default (no MULTICAST flag), so processes discover each other
+           via the unicast initial peers below, trying maxInitialPeersRange participant slots (one per ROS
+           process; -->
       <maxInitialPeersRange>32</maxInitialPeersRange>
       <interfaceWhiteList><address>127.0.0.1</address></interfaceWhiteList>
     </transport_descriptor>
