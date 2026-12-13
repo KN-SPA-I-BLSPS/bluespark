@@ -5,6 +5,7 @@ Purpose: Simple behavior mostly for developmnet and testing whether.
 
 import py_trees
 import time
+from bluespark_autonomy.instrumentation import trace_rc_cmd
 from bluespark_interfaces.srv import SetRCOverride
 
 # ==============================================================================
@@ -57,7 +58,9 @@ class MoveRC(py_trees.behaviour.Behaviour):
         Returns the axes whose service was unavailable (command NOT sent)."""
         unavailable = []
         for axis, pwm in values_dict.items():
-            if self.clients[axis].service_is_ready():
+            sent = self.clients[axis].service_is_ready()
+            trace_rc_cmd(self.name, axis, pwm, sent)
+            if sent:
                 req = SetRCOverride.Request()
                 req.pwm_value = pwm
                 self.clients[axis].call_async(req)

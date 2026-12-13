@@ -3,6 +3,7 @@ File: axis_controller.py
 
 Purpose: Wrapper class for pid.py
 '''
+from bluespark_autonomy import instrumentation
 from bluespark_autonomy.pid.pid import (
     make_depth_pid,
     make_heave_pid,
@@ -15,7 +16,9 @@ from bluespark_autonomy.pid.pid import (
 
 
 class AxisController:
-    def __init__(self, control_hz=10.0):
+    def __init__(self, control_hz=10.0, owner=""):
+        # owner: name of the behaviour using this controller, added to traced PID steps
+        self.owner = owner
         self.pids = {
             "yaw": make_yaw_pid(),
             "heave": make_heave_pid(),
@@ -28,8 +31,10 @@ class AxisController:
         self.STOP_PWM = 1500
 
     def update(self, axis, error):
-        bias = self.pids[axis].update(error, self.dt)
-        return self._to_pwm(bias)
+        pid = self.pids[axis]
+        pwm = self._to_pwm(pid.update(error, self.dt))
+        instrumentation.trace_pid(self.owner, axis, pid, pwm)
+        return pwm
 
     def _to_pwm(self, bias):
         pwm = self.STOP_PWM + bias

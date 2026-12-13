@@ -7,6 +7,7 @@ behaviour tree:
   mavros            -> talks to the Pixhawk (serial)
   rc_override_node  -> sends PWM to the thrusters (control/set_* services)
   autonomy (py_trees) -> the mission behaviour tree   [only if run_autonomy:=true]
+  zelos_bridge_node -> vehicle telemetry to Zelos     [only if env ZELOS_ENABLED=1]
 
 Everything starts AT ONCE, the launch does not wait for anything. Each node
 copes with its dependencies itself (ROS 2 style):
@@ -53,7 +54,7 @@ from launch.actions import (
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import AnyLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
@@ -121,6 +122,16 @@ def generate_launch_description():
         launch_arguments={"fcu_url": fcu_url}.items(),
     )
 
+    # --- Zelos telemetry bridge --- only when ZELOS_ENABLED=1
+    # Started with mavros to capture the connection phase.
+    zelos_bridge = Node(
+        package="bluespark_telemetry",
+        executable="zelos_bridge_node",
+        name="zelos_bridge_node",
+        output="screen",
+        condition=IfCondition(EnvironmentVariable("ZELOS_ENABLED", default_value="0")),
+    )
+
     # --- control node: no dependency at startup, respawned if it dies ---
     rc_override = Node(
         package="bluespark_control",
@@ -153,6 +164,7 @@ def generate_launch_description():
             log_dir_arg,
             OpaqueFunction(function=_timeline),  # first, so it sees mavros start
             mavros,
+            zelos_bridge,
             rc_override,
             autonomy,
             on_mission_exit,

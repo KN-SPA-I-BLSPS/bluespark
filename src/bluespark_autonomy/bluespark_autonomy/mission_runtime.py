@@ -46,6 +46,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.task import Future
 
 from bluespark_autonomy.blackboard_manager import BlackboardManager
+from bluespark_autonomy.instrumentation import trace_mission  # no-op unless ZELOS_ENABLED=1
 
 EXIT_SUCCESS = 0
 EXIT_CRASHED = 1  # uncaught exception, like plain Python
@@ -159,6 +160,7 @@ def run_mission(name, create_tree, period_ms=100, setup_timeout=15.0, args=None)
         print("\n" + py_trees.display.unicode_tree(root=root) + "\n", flush=True)
         logger.info(f"Mission '{name}' started")
         tree.add_post_tick_handler(TransitionLogger(logger))
+        trace_mission(tree, name)  # Zelos: every tick, status, blackboard
         tree.tick_tock(period_ms=period_ms)
 
         while rclpy.ok() and root.status not in DONE:

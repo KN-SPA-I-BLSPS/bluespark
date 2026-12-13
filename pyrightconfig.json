@@ -8,6 +8,7 @@
     "src/bluespark_autonomy",
     "src/bluespark_bringup",
     "src/bluespark_control",
+    "src/bluespark_telemetry",
     "src/bluespark_vision"
   ],
   "exclude": ["**/build", "**/install", "**/log", "**/__pycache__", "**/.*"],

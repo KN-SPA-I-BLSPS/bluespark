@@ -117,6 +117,13 @@ services:
       # MAVLink link to the flight controller. Empty = governer.launch.py's
       # default (the Pixhawk). ./bs sim sets udp://:14550@ (ArduSub SITL).
       FCU_URL: ${FCU_URL:-}
+      # Zelos tracing: stream to the agent on the host, record to ./traces.
+      ZELOS_ENABLED: ${ZELOS_ENABLED:-0}
+      ZELOS_AGENT_URL: ${ZELOS_AGENT_URL:-grpc://host.docker.internal:2300}
+      ZELOS_TRACE_DIR: /workspace/traces
+    # Lets the container reach a Zelos agent running on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     # Build (offline: everything is in the image), then the stack only.
     command: >
       bash -c '
@@ -157,8 +164,15 @@ services:
       - .:/workspace
       - /dev:/dev
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    # Lets the container reach a Zelos agent running on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       <<: [*ros-env, *x11-env]
+      # Zelos tracing: stream to the agent on the host, record to ./traces.
+      ZELOS_ENABLED: ${ZELOS_ENABLED:-1}
+      ZELOS_AGENT_URL: ${ZELOS_AGENT_URL:-grpc://host.docker.internal:2300}
+      ZELOS_TRACE_DIR: /workspace/traces
     command: >
       bash -c '
         source /opt/ros/jazzy/setup.bash &&
@@ -206,8 +220,15 @@ services:
     volumes:
       - .:/workspace
       - /dev:/dev
+    # Lets the container reach a Zelos agent running on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       <<: *ros-env
+      # Zelos tracing: stream to the agent on the host, record to ./traces.
+      ZELOS_ENABLED: ${ZELOS_ENABLED:-1}
+      ZELOS_AGENT_URL: ${ZELOS_AGENT_URL:-grpc://host.docker.internal:2300}
+      ZELOS_TRACE_DIR: /workspace/traces
     # Shell only: stack + mission are started by hand (DEV_TEST.md).
     command: >
       bash -c '

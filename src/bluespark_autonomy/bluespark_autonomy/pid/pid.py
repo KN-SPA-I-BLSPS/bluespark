@@ -6,6 +6,18 @@ Purpose: Having abstracted thing such as movemtn from logic in our behaviours an
 TODO: Tune the pid parameters!!!
 '''
 import time
+from typing import NamedTuple
+
+
+class PIDTerms(NamedTuple):
+    """Terms of the last PID.update() step, stored in PID.last."""
+
+    error: float
+    p: float
+    i: float
+    d: float
+    output: float  # value returned by update() (signed and clamped)
+    saturated: bool  # output was clamped to output_limits
 
 
 class PID:
@@ -39,12 +51,14 @@ class PID:
         self._prev_error = None
         self._prev_deriv = 0.0
         self._prev_time = None
+        self.last = None  # PIDTerms of the last update()
 
     def reset(self):
         self._integral = 0.0
         self._prev_error = None
         self._prev_deriv = 0.0
         self._prev_time = None
+        self.last = None
 
     def _clamp(self, value, lo, hi):
         return max(lo, min(hi, value))
@@ -58,7 +72,7 @@ class PID:
 
         if dt <= 0.0:
             self._prev_error = error
-            return self._finish(self.kp * error)
+            return self._finish(error, self.kp * error, 0.0, 0.0)
 
         p = self.kp * error
 
@@ -77,11 +91,13 @@ class PID:
             d = self.kd * raw_deriv
 
         self._prev_error = error
-        return self._finish(p + i + d)
+        return self._finish(error, p, i, d)
 
-    def _finish(self, output):
-        output *= self.output_sign
-        return self._clamp(output, self.out_min, self.out_max)
+    def _finish(self, error, p, i, d):
+        raw = (p + i + d) * self.output_sign
+        output = self._clamp(raw, self.out_min, self.out_max)
+        self.last = PIDTerms(error, p, i, d, output, output != raw)
+        return output
 
 
 def make_yaw_pid():
