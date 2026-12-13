@@ -64,8 +64,10 @@ env:
   # Pull requests from forks get a read-only token, so they only build.
   # Other branches (the "Run workflow" button) also only build.
   PUBLISH: ${{ github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository }}
-  # On push / pull request inputs.full is empty, so full is built.
-  BUILD_FULL: ${{ inputs.full != false }}
+  # full is skipped only when "Run workflow" was started with full off.
+  # (Not `inputs.full != false`: on push / pull request inputs.full is empty,
+  # and GitHub compares loosely, so empty == false and full would be skipped.)
+  BUILD_FULL: ${{ github.event_name != 'workflow_dispatch' || inputs.full }}
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -171,7 +173,7 @@ jobs:
 
       - name: Upload the digests
         if: env.PUBLISH == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.arch }}
           path: digests/
@@ -189,7 +191,7 @@ jobs:
 
     steps:
       - name: Download the digests
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: digests-*
           merge-multiple: true # digests/base/* and digests/full/* from both machines
