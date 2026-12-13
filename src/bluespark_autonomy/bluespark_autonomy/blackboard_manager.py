@@ -1,8 +1,9 @@
 import py_trees
+from mavros_msgs.msg import OverrideRCIn, State, VfrHud
 from rclpy.qos import qos_profile_sensor_data
+
 from bluespark_interfaces.msg import DetectedObjectArray
-from mavros_msgs.msg import State, OverrideRCIn, VfrHud
-from sensor_msgs.msg import FluidPressure
+
 
 # TODO: Import the specific message type for depth data when available in bluespark_navigation
 # 
@@ -68,12 +69,12 @@ class BlackboardManager:
             key="current_depth",
             access=py_trees.common.Access.WRITE
         )
-        self.atm_pressure = 101325
-        self.current_pressure = 101325
-
+        # The Pixhawk's own depth (ArduSub: VFR_HUD altitude = depth from the
+        # external pressure sensor, zeroed when the Pixhawk boots, so boot it out
+        # of the water). The same depth its ALT_HOLD holds.
         self.depth_sub = self.node.create_subscription(
-            FluidPressure,
-            '/mavros/imu/static_pressure',
+            VfrHud,
+            '/mavros/vfr_hud',
             self._depth_callback,
             qos_profile_sensor_data
         )
@@ -105,10 +106,7 @@ class BlackboardManager:
 
 
     def _depth_callback(self, msg):
-        self.current_pressure = msg.fluid_pressure
-        self.depth_bb.current_depth = (
-            (self.atm_pressure - self.current_pressure)/(1000*9.81)
-        )
+        self.depth_bb.current_depth = msg.altitude
 
     def _vision_callback(self, msg):
         detected_dict = {obj.label: obj for obj in msg.objects}

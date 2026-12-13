@@ -7,9 +7,10 @@ Every test mission (start() ... surface_and_finish()):
   1. sets the Pixhawk's own depth hold: mode ALT_HOLD, and CONFIRMS it
      (fails if the Pixhawk does not switch, e.g. no depth sensor),
   2. arms (ArmRobot fails if the Pixhawk refuses, e.g. a pre-arm check),
-  3. dives for dive_sec (heave dive_pwm); then the Pixhawk holds that depth,
+  3. goes to target_depth, from above or below (ReachDepth: depth from the
+     Pixhawk, /mavros/vfr_hud); then the Pixhawk holds that depth,
   4. moves open-loop (fixed PWM for a fixed time, MoveRC),
-  5. surfaces for surface_sec (heave surface_pwm), stops, disarms.
+  5. goes up to surface_depth (ReachDepth), stops, disarms: it floats up the rest.
 In ALT_HOLD heave is a climb rate, not thrust, and a dead zone around 1500
 (THR_DZ) means "hold": dive_pwm / surface_pwm must be outside it.
 Any step that fails stops the mission there (exit code 3); ./bs mission then
@@ -25,6 +26,7 @@ if it goes the wrong way, use the other side of 1500 (e.g. 1400 instead of 1600)
 from py_trees.timers import Timer
 from rcl_interfaces.msg import ParameterDescriptor
 
+from bluespark_autonomy.behaviours.actions import ReachDepth
 from bluespark_autonomy.behaviours.control import ArmRobot, SetFlightMode, WaitForMode
 from bluespark_autonomy.behaviours.hardcoded_actions import MoveRC
 
@@ -32,13 +34,12 @@ from bluespark_autonomy.behaviours.hardcoded_actions import MoveRC
 # DEFAULTS = {**START_DEFAULTS, ...the mission's own...}
 START_DEFAULTS = {
     "start_delay_sec": 0.0,  # disarmed wait first (e.g. 120 with ./bs detach)
-    # Slow on purpose: 1350 / 1650 for 4-5 s hit the pool floor and jumped out
-    # of the water, 1400 / 1600 for 3 s was still a bit too much.
-    # Only the part beyond the dead zone (THR_DZ) moves it, so a
-    # little further from 1500 is a lot faster.
-    "dive_sec": 3.0,  # 0 = stay at the surface
-    "dive_pwm": 1410,
-    "surface_sec": 3.0,  # 0 = stay at the depth, just disarm (it floats up)
+    "target_depth": -0.3,  # metres, negative = below the surface
+    # At the end go up until at least this shallow, then disarm. Not 0: the
+    # depth sensor stays below the waterline while the vehicle floats.
+    "surface_depth": -0.2,
+    "depth_timeout_sec": 60.0,  # each depth change; not there in time -> the mission fails
+    "dive_pwm": 1410,  # speed of going down / up: just outside the dead zone
     "surface_pwm": 1590,
 }
 
@@ -72,23 +73,32 @@ def start_in_althold(mission):
 
 
 def start(mission, p):
-    """Start delay (disarmed), ALT_HOLD + arm, dive; p: params() of START_DEFAULTS."""
+    """Start delay (disarmed), ALT_HOLD + arm, go to target_depth; p: params() of START_DEFAULTS."""
+    for key in ("target_depth", "surface_depth"):
+        if p[key] >= 0:
+            raise ValueError(f"{key}:={p[key]} must be negative (below the surface)")
+    if p["surface_depth"] <= p["target_depth"]:
+        raise ValueError(f"surface_depth:={p['surface_depth']} must be shallower than "
+                         f"target_depth:={p['target_depth']}")
     if p["start_delay_sec"] > 0:
         mission.add_child(
             Timer(name=f"Start delay {p['start_delay_sec']:g} s, DISARMED",
                   duration=p["start_delay_sec"]))
     start_in_althold(mission)
-    if p["dive_sec"] > 0:
-        mission.add_child(MoveRC("Dive", duration_sec=p["dive_sec"], heave=p["dive_pwm"]))
-        mission.add_child(pause("Settle at depth", 3.0))
+    mission.add_child(_reach_depth(f"Reach {p['target_depth']:g} m", p, p["target_depth"]))
+    mission.add_child(pause("Settle at depth", 3.0))
 
 
 def surface_and_finish(mission, p):
-    """Surface, stop, disarm; p: params() of START_DEFAULTS."""
-    if p["surface_sec"] > 0:
-        mission.add_child(
-            MoveRC("Surface", duration_sec=p["surface_sec"], heave=p["surface_pwm"]))
+    """Go up to surface_depth, stop, disarm; p: params() of START_DEFAULTS."""
+    mission.add_child(_reach_depth("Surface", p, p["surface_depth"], rise_only=True))
     finish(mission)
+
+
+def _reach_depth(name, p, depth, rise_only=False):
+    return ReachDepth(
+        name, target_depth=depth, dive_pwm=p["dive_pwm"], surface_pwm=p["surface_pwm"],
+        timeout_sec=p["depth_timeout_sec"], rise_only=rise_only)
 
 
 def pause(name, seconds):

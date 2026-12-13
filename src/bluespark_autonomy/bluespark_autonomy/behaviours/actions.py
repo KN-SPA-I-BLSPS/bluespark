@@ -237,3 +237,83 @@ class DepthControl(BaseRCBehaviour):
     def terminate(self, new_status):
         super().terminate(new_status)
         self.axis_controller.reset_all()
+
+
+class ReachDepth(BaseRCBehaviour):
+    """
+    Purpose:
+        Goes to target_depth at a FIXED slow speed, from above or below:
+        shallower than the target -> heave dive_pwm, deeper -> surface_pwm,
+        within tolerance -> heave 1500 (in ALT_HOLD the Pixhawk then holds
+        that depth) and SUCCESS.
+        rise_only=True (surfacing): only goes up, SUCCESS as soon as it is at
+        target_depth or shallower.
+        FAILURE if not there after timeout_sec, or no depth at all after
+        no_depth_sec (no /mavros/vfr_hud).
+
+        Not a PID (DepthControl): near the target a PID asks for less than the
+        ALT_HOLD dead zone around 1500 (THR_DZ), so the vehicle would just stop
+        short. Fixed PWMs just outside the dead zone are slow and predictable.
+
+    Usage:
+        In ALT_HOLD, after arming. Depth is negative underwater.
+        Example:
+            ReachDepth("Reach -0.3 m", target_depth=-0.3, dive_pwm=1410, surface_pwm=1590)
+            ReachDepth("Surface", target_depth=-0.2, dive_pwm=1410, surface_pwm=1590,
+                       rise_only=True)
+    """
+
+    def __init__(self, name, target_depth, dive_pwm, surface_pwm, tolerance=0.1,
+                 timeout_sec=30.0, rise_only=False, no_depth_sec=5.0):
+        super().__init__(name=name, active_axes=["heave"])
+        self.depth_bb = self.attach_blackboard_client(name=self.name, namespace="depth")
+        self.depth_bb.register_key(key="current_depth", access=py_trees.common.Access.READ)
+        self.target_depth = target_depth
+        self.dive_pwm = dive_pwm
+        self.surface_pwm = surface_pwm
+        self.tolerance = tolerance
+        self.timeout_sec = timeout_sec
+        self.rise_only = rise_only
+        self.no_depth_sec = no_depth_sec
+        self.start_time = 0.0
+        self.sent = None
+
+    def _depth(self):
+        return self.depth_bb.current_depth if self.depth_bb.exists("current_depth") else None
+
+    def _heave(self, pwm):
+        if pwm != self.sent:  # only on change
+            self._send_single_pwm("heave", pwm)
+            self.sent = pwm
+
+    def initialise(self):
+        self.start_time = time.monotonic()
+        self.sent = None
+        depth = self._depth()
+        self.logger.info(
+            f"[{self.name}] depth now {'unknown' if depth is None else f'{depth:.2f} m'}, "
+            f"target {self.target_depth:.2f} m")
+
+    def update(self):
+        depth = self._depth()
+        elapsed = time.monotonic() - self.start_time
+        if depth is None:
+            if elapsed >= self.no_depth_sec:
+                self.feedback_message = (
+                    f"no depth after {self.no_depth_sec:g} s (nothing on /mavros/vfr_hud)")
+                return py_trees.common.Status.FAILURE
+            return py_trees.common.Status.RUNNING
+        if elapsed >= self.timeout_sec:
+            self.feedback_message = (
+                f"not at {self.target_depth:.2f} m after {self.timeout_sec:g} s, "
+                f"depth {depth:.2f} m")
+            return py_trees.common.Status.FAILURE
+        error = self.target_depth - depth  # negative: too shallow, go down
+        there = error <= 0 if self.rise_only else abs(error) <= self.tolerance
+        if there:
+            self._heave(self.axis_controller.STOP_PWM)
+            self.feedback_message = f"at {depth:.2f} m"
+            return py_trees.common.Status.SUCCESS
+        self._heave(self.dive_pwm if error < 0 else self.surface_pwm)
+        self.feedback_message = f"{depth:.2f} m -> {self.target_depth:.2f} m"
+        return py_trees.common.Status.RUNNING

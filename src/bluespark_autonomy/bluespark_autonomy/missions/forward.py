@@ -1,15 +1,17 @@
 """
 forward — swim straight ahead at a held depth.
 
-[start delay, disarmed] -> ALT_HOLD -> arm -> dive -> surge forward_sec -> stop
--> surface -> disarm.
+[start delay, disarmed] -> ALT_HOLD -> arm -> go to target_depth (from above or
+below) -> surge forward_sec -> stop -> go up to surface_depth -> disarm.
 
 Parameters (defaults):  ./bs mission forward --ros-args -p forward_sec:=8.0
     surge_pwm        1600   forward speed (if it goes backwards: 1400)
     forward_sec      1.5    time forward (short on purpose)
     start_delay_sec  0.0    disarmed wait first (e.g. 120 with ./bs detach)
-    dive_sec         3.0    dive this long (heave dive_pwm, 1410); 0 = stay at the surface
-    surface_sec      3.0    surface this long at the end (heave surface_pwm, 1590)
+    target_depth     -0.3   depth, metres (negative = below the surface)
+    surface_depth    -0.2   at the end go up to this depth, then disarm (floats up)
+    depth_timeout_sec 60.0  not at the depth in time -> the mission fails
+    dive_pwm, surface_pwm   1410, 1590: speed of going down / up
 """
 
 from py_trees.composites import Sequence

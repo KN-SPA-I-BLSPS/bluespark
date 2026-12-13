@@ -9,9 +9,10 @@
 """
 forwardTurnBack — swim forward, turn 180°, swim back.
 
-[start delay, disarmed] -> ALT_HOLD (Pixhawk) -> arm -> dive -> surge forward_sec
+[start delay, disarmed] -> ALT_HOLD (Pixhawk) -> arm -> go to target_depth (from
+above or below) -> surge forward_sec
 -> stop -> yaw turn_sec (~180°) -> stop -> surge forward_sec (back) -> stop
--> surface -> disarm.
+-> go up to surface_depth -> disarm.
 
 Parameters (defaults):  ./bs mission forwardTurnBack --ros-args -p turn_sec:=3.5
     surge_pwm    1600   forward speed
@@ -19,7 +20,9 @@ Parameters (defaults):  ./bs mission forwardTurnBack --ros-args -p turn_sec:=3.5
     yaw_pwm      1600   turning speed
     turn_sec     4.8    time turning: tune until it is 180° (4.0 s gave ~150°)
     pause_sec    2.0    stop between the moves
-    start_delay_sec, dive_sec, surface_sec: as in missions/common.py
+    target_depth -0.3   depth to swim at, metres (negative = below the surface)
+    start_delay_sec, surface_depth, depth_timeout_sec, dive_pwm, surface_pwm:
+    as in forward.py / missions/common.py
 """
 
 from py_trees.composites import Sequence

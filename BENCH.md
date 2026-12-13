@@ -181,9 +181,9 @@ Waiting for mavros, the ArduSub SITL and the control nodes (up to 60 s)...
 
 | Mission | What it does | Own parameters (default) |
 | :-- | :-- | :-- |
-| `depthHold` | Dive, hold the depth (Pixhawk ALT_HOLD), surface | `hold_sec` (30.0) |
-| `forward` | Dive, forward, stop, surface | `surge_pwm` (1600), `forward_sec` (1.5) |
-| `forwardTurnBack` | **Not verified yet.** Dive, forward, stop, turn 180°, stop, forward back, surface | `surge_pwm` (1600), `forward_sec` (1.5), `yaw_pwm` (1600), `turn_sec` (4.8), `pause_sec` (2.0) |
+| `depthHold` | Go to `target_depth`, hold it (Pixhawk ALT_HOLD), surface | `hold_sec` (30.0) |
+| `forward` | Go to `target_depth`, forward, stop, surface | `surge_pwm` (1600), `forward_sec` (1.5) |
+| `forwardTurnBack` | **Not verified yet.** Go to `target_depth`, forward, stop, turn 180°, stop, forward back, surface | `surge_pwm` (1600), `forward_sec` (1.5), `yaw_pwm` (1600), `turn_sec` (4.8), `pause_sec` (2.0) |
 | `depthHoldTest` | ALT_HOLD, arm, then our depth PID holds `target_depth` until Ctrl+C | `target_depth` (-1.0), `skip_fcu` (false) |
 
 `depthHold`, `forward` and `forwardTurnBack` share the start and the end
@@ -192,14 +192,27 @@ Waiting for mavros, the ArduSub SITL and the control nodes (up to 60 s)...
 | Parameter (default) | |
 | :-- | :-- |
 | `start_delay_sec` (0.0) | wait **disarmed** first: e.g. 120 with `./bs detach`, to unplug and put the vehicle in the water |
-| `dive_sec` (3.0), `dive_pwm` (1410) | after arming, dive this long; then the Pixhawk holds that depth. 0 = stay at the surface |
-| `surface_sec` (3.0), `surface_pwm` (1590) | at the end, go up this long, then disarm. 0 = just disarm |
+| `target_depth` (-0.3) | after arming go to this depth (metres, negative = below the surface), **from above or below**; within 0.1 m the Pixhawk holds it |
+| `surface_depth` (-0.2) | at the end go up until at least this shallow, then disarm: it floats up the rest. Not 0: the depth sensor stays below the waterline while floating |
+| `depth_timeout_sec` (60.0) | each depth change: not there in time, the mission fails (and is disarmed) |
+| `dive_pwm` (1410), `surface_pwm` (1590) | speed of going down / up |
 
 In ALT_HOLD the heave channel is a climb rate with a dead zone around 1500
 (THR_DZ): only the part beyond it moves the vehicle, so a little further from
-1500 is a lot faster (1350 / 1650 hit the floor and jumped out of the water,
-1400 / 1600 was still a bit too much).
-Does not dive: `dive_pwm:=1400`. Too deep: shorter `dive_sec`.
+1500 is a lot faster. Does not move: `dive_pwm:=1400` / `surface_pwm:=1600`.
+
+**Depth = the Pixhawk's own** (`/mavros/vfr_hud`, `altitude`): from the external
+pressure sensor, the same depth its ALT_HOLD holds. Zero is set when the
+Pixhawk **boots, so boot it out of the water**. Check before a run, vehicle
+floating: about 0, and about -0.5 pushed down by hand:
+
+```bash
+./bs shell
+ros2 topic echo /mavros/vfr_hud --field altitude
+```
+
+The mission logs `depth now ... m, target ... m` before each depth change. No
+depth at all for 5 s: the mission fails (`no depth ... /mavros/vfr_hud`).
 
 `forwardTurnBack` is the reference for writing a new mission (`run_mission` +
 `missions/common.py`, see `docs/bs.md`). It switches to ALT_HOLD, checks that the
@@ -211,7 +224,7 @@ Change a parameter without touching the code:
 ```bash
 ./bs mission forwardTurnBack --ros-args -p turn_sec:=3.5            # turned too far
 ./bs mission forwardTurnBack --ros-args -p forward_sec:=3.0 -p pause_sec:=1.0
-./bs mission depthHold --ros-args -p hold_sec:=60.0 -p dive_sec:=6.0
+./bs mission depthHold --ros-args -p hold_sec:=60.0 -p target_depth:=-0.5
 ./bs mission depthHoldTest --ros-args -p target_depth:=-0.5
 ```
 
