@@ -126,7 +126,7 @@ ros2 run bluespark_vision vision_node
 
 | Topic Name | Message Type | Description |
 |-----------|--------------|-------------|
-| `/camera/image_raw` | `sensor_msgs/Image` | Raw frames from `camera_node`. |
+| `/camera/image_raw` | `sensor_msgs/Image` | Raw frames from `camera_node` (`bgr8`). `rgb8` (Gazebo through `ros_gz_bridge`), `bgra8`, `rgba8` and `mono8` also work: they are converted to BGR, the order OpenCV and YOLO use. |
 
 #### Parameters
 

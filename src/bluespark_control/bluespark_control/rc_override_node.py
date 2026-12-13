@@ -17,7 +17,6 @@ To use call service: control/set_[degree of freedom] with given PWM value betwee
 # - Confirm RCMAP_* params in QGC match the channel mapping below, then drop this note.
 # - Confirm the heave direction (> 1500 up or down?), comments in the repo disagree.
 
-import os
 import signal
 import time
 
@@ -64,7 +63,18 @@ class RCOverrideNode(Node):
             SetRCOverride, "control/set_sway", self.cb_sway
         )
 
+        # The node does not wait for mavros: it may start first, the overrides
+        # simply reach nobody until mavros subscribes. Only log when that changes.
+        self.mavros_listening = None
+
     def publish_rc_state(self):
+        listening = self.rc_pub.get_subscription_count() > 0
+        if listening != self.mavros_listening:
+            self.mavros_listening = listening
+            if listening:
+                self.get_logger().info("mavros subscribed to /mavros/rc/override")
+            else:
+                self.get_logger().warn("Waiting for mavros: nobody subscribes /mavros/rc/override")
         msg = OverrideRCIn()
         msg.channels = self.rc_channels
         self.rc_pub.publish(msg)
@@ -133,10 +143,8 @@ def main(args=None):
 
         time.sleep(0.1)
         node.destroy_node()
-        try:
-            rclpy.shutdown()
-        except Exception:
-            pass
+        
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

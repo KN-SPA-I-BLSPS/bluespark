@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fast DDS profile for the BENCH stack (one Pi, every ROS node in bluespark_bench).
+  Loaded by docker-compose.bench.yml via FASTRTPS_DEFAULT_PROFILES_FILE.
+
+  Why: by default every ROS process advertises the Pi's Wi-Fi IP once, at start.
+  Underwater Wi-Fi drops, NetworkManager removes the wlan0 IP, and a process started
+  after that (`sleep 30 && ./bs ...`, `ros2 service call`, a mission) can no longer
+  find nodes started on the surface (mavros, rc_override_node): it hangs until the
+  robot surfaces. ROS_LOCALHOST_ONLY=1 does not help on Jazzy (it no longer restricts
+  Fast DDS to 127.0.0.1).
+
+  This profile keeps all ROS traffic on 127.0.0.1 and shared memory, which never go
+  away.-->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>udp_localhost</transport_id>
+      <type>UDPv4</type>
+      <!-- Multicast is not enabled on lo by default (no MULTICAST flag), so processes discover each other
+           via the unicast initial peers below, trying maxInitialPeersRange participant slots (one per ROS
+           process; -->
+      <maxInitialPeersRange>32</maxInitialPeersRange>
+      <interfaceWhiteList><address>127.0.0.1</address></interfaceWhiteList>
+    </transport_descriptor>
+    <transport_descriptor>
+      <transport_id>shm</transport_id>
+      <type>SHM</type>
+    </transport_descriptor>
+  </transport_descriptors>
+
+  <participant profile_name="bluespark_localhost" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>shm</transport_id>
+        <transport_id>udp_localhost</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+      <builtin>
+        <metatrafficUnicastLocatorList>
+          <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
+        </metatrafficUnicastLocatorList>
+        <initialPeersList>
+          <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
+        </initialPeersList>
+      </builtin>
+    </rtps>
+  </participant>
+</profiles>

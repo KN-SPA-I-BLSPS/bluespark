@@ -26,7 +26,11 @@ setup(
     entry_points={
         'console_scripts': [
             'autonomy_node = bluespark_autonomy.autonomy_node:main',
-            'approacherTest = bluespark_autonomy.missions.approacherTest:main',
+            # Test missions (one run each, ./bs mission <name>)
+            'forward = bluespark_autonomy.missions.forward:main',
+            'forwardTurnBack = bluespark_autonomy.missions.forwardTurnBack:main',
+            'depthHold = bluespark_autonomy.missions.depthHold:main',
+            # Depth hold until Ctrl+C
             'depthHoldTest = bluespark_autonomy.missions.depthHoldTest:main',
         ],
     },

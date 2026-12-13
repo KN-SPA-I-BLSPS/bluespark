@@ -6,7 +6,8 @@
 # `ros2 launch governer.launch.py`, while KEEPING the safety/lifecycle logic that
 # launch does not provide:
 #   - distinguish a clean mission finish (rc=0) from a crash (rc!=0)
-#   - on clean finish: stop and exit (do not restart forever)
+#   - on clean finish (mission rc 0): disarm, stop the stack and stay idle
+#     (do not exit: docker would restart the container and fly the mission again)
 #   - on crash: disarm for safety, then restart
 #   - restart-storm guard: give up if the stack keeps dying too fast
 #   - always disarm + set MANUAL before restarting or on Ctrl+C
@@ -29,6 +30,20 @@ colcon build --symlink-install
 echo "-- Loading built BlueSpark environment --"
 source "$WORKSPACE/install/setup.bash"
 
+# Session log, like ./bs sessions: timeline_recorder writes every node's log
+# line and every /mavros/state and thruster change to $SESSION/timeline.log.
+# One folder per container start; restarts after a crash append to it. Plain
+# text, a few MB per hour at most.
+SESSION="$WORKSPACE/logs/$(date +%Y-%m-%d_%H-%M-%S)_prod"
+mkdir -p "$SESSION"
+{
+    echo "started   $(date '+%Y-%m-%d %H:%M:%S')"
+    echo "host      $(hostname)"
+    echo "mode      prod  (run_governer.sh)"
+    echo "git       $(git -C "$WORKSPACE" rev-parse --short HEAD 2>/dev/null) on $(git -C "$WORKSPACE" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+} > "$SESSION/session_info.txt"
+echo "-- Session log: $SESSION/timeline.log --"
+
 # The single launch process we supervise (instead of many node PIDs).
 LAUNCH_PID=""
 
@@ -40,8 +55,10 @@ fast_crash_count=0
 
 start_stack() {
     echo "-- Launching governer stack --"
-    # One launch brings up mavros + control + autonomy in order.
-    ros2 launch bluespark_bringup governer.launch.py &
+    # One launch brings up mavros + control + autonomy at once; the mission
+    # waits for the FCU and its services itself. The launch ends when the
+    # mission ends: rc 0 = mission OK, rc != 0 = failed / crashed.
+    ros2 launch bluespark_bringup governer.launch.py log_dir:="$SESSION" &
     LAUNCH_PID=$!
     echo "-- Launch started (PID $LAUNCH_PID) --"
 }
@@ -62,19 +79,31 @@ stop_stack_gracefully() {
     # Belt-and-suspenders: make sure no stragglers survive.
     pkill -f "mavros_node"          2>/dev/null
     pkill -f "rc_override_node"     2>/dev/null
-    pkill -f "vehicle_manager_node" 2>/dev/null
+    pkill -f "timeline_recorder"    2>/dev/null
     pkill -f "autonomy_node"        2>/dev/null
 }
 
+# Uses the `vehicle` CLI of bluespark_bringup (same as ./bs disarm): it talks to
+# mavros directly and confirms the result on /mavros/state, so a failed disarm
+# is printed as [FAIL] instead of going unnoticed. If it fails (including our
+# own code being broken), a plain `ros2 service call` to mavros is tried too.
 disarm() {
-    echo "-- Disarming the vehicle --"
-    timeout 3 ros2 service call /manager/set_arming std_srvs/srv/SetBool \
-        "{data: false}" 2>/dev/null
+    local vehicle
+    vehicle="$(ros2 pkg prefix bluespark_bringup)/lib/bluespark_bringup/vehicle"
+    # Normally each takes ~1-2 s. The timeouts only matter when something is
+    # broken; they are long enough for `vehicle` to print WHY it failed, and keep
+    # cleanup within stop_grace_period in docker-compose.prod.yml (40 s):
+    # disarm 15 s + fallback 10 s (a fresh `ros2 service call` needs ~6 s)
+    # + mode 8 s + stopping the launch 5 s.
+    echo "-- Disarming the vehicle + thrusters to 1500 --"
+    if ! timeout 15 "$vehicle" disarm; then
+        echo "-- WARNING: disarm NOT confirmed, check the vehicle! Trying mavros directly --"
+        timeout 10 ros2 service call /mavros/cmd/arming mavros_msgs/srv/CommandBool \
+            "{value: false}" | grep -E "success|result"
+    fi
 
     echo "-- Setting MANUAL mode --"
-    timeout 3 ros2 service call /manager/set_mode mavros_msgs/srv/SetMode \
-        "{custom_mode: 'MANUAL'}" 2>/dev/null
-    sleep 1
+    timeout 8 "$vehicle" mode MANUAL || echo "-- WARNING: MANUAL mode NOT confirmed --"
 }
 
 cleanup() {
@@ -97,11 +126,18 @@ while true; do
     run_end=$(date +%s)
     uptime=$((run_end - run_start))
 
-    # Clean finish (rc=0): mission done -> tidy up and exit for good.
+    # Clean finish (rc=0): mission done -> tidy up and stay idle. Do NOT exit:
+    # docker-compose.prod.yml has restart: unless-stopped, so exiting would
+    # restart the container and run the mission again. Start a new run with
+    # `docker restart bluespark_governer`.
     if [ "$rc" -eq 0 ]; then
-        echo "-- Launch exited cleanly (rc=0). Mission complete. Exiting. --"
+        echo "-- Launch exited cleanly (rc=0). Mission complete. --"
         disarm
         stop_stack_gracefully
+        echo "-- Idle. Run the mission again with: docker restart bluespark_governer --"
+        LAUNCH_PID=""
+        sleep infinity &
+        wait $!   # interruptible: SIGINT/SIGTERM still run cleanup()
         exit 0
     fi
 

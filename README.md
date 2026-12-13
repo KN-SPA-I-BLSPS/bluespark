@@ -6,6 +6,16 @@ This repository contains the code responsible for the robot's control and missio
 
 Codebase and information about research and development of BlueSpark's *computer vision* can be found [here](https://github.com/MaciejBorowiecki/BlueSpark-autonomy).
 
+# Bench tests on the governer Pi
+
+```bash
+./bs start      # start the stack
+./bs test       # check everything step by step (thrusters spin)
+./bs stop       # disarm and stop
+```
+
+Full guide: [BENCH.md](BENCH.md). How it works underneath: [docs/bs.md](docs/bs.md).
+
 # Prerequisites
 The recommended and easiest way to run the BlueSpark codebase is using Docker. This ensures a consistent environment and eliminates the need for complex local setup.
 
@@ -48,10 +58,7 @@ This package contains custom ROS 2 interfaces, currently supporting features suc
 
 ## bluespark_control
 
-In this package there are nodes rosposible for low level control over mission of the BlueSpark robot. Their main tasks are: arming (or disarming), status checking (connected or disconnected) and mode setting. To do so they mostly use services launched by mavros, so before using any node from those: **SetModeNode**, **StateListener**,
-**ArmingNode** make sure that the mavros is launched.
-
-Furthermore, in this package there is also **RCOverrideNode**, responsible for sending RC Override channels to the engines. In fact, the node simulates the RC controler in hand of a pilot. It lanuches services of all available degrees of freedom for other nodes to call.
+In this package there is **RCOverrideNode**, responsible for sending RC Override channels to the engines. In fact, the node simulates the RC controler in hand of a pilot. It lanuches services of all available degrees of freedom for other nodes to call.
 
 #### Custom services
 - `SetRCOverride` - setting override using OverrideRCIn mavros service.

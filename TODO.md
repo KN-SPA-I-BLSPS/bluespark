@@ -22,15 +22,17 @@ them should also be listed here.
       `rclpy.init(signal_handler_options=SignalHandlerOptions.NO)` and handle SIGINT/SIGTERM
       ourselves in every node (control nodes, missions).
       In prod `run_governer.sh` disarms before stopping the nodes; bench/manual runs have no safety net.
-- [ ] **Mission crash is not noticed by the supervisor.** Add `on_exit=Shutdown()` to the autonomy
-      node in `governer.launch.py`. Must go together with changing `restart:` for the governer in
-      `docker-compose.prod.yml`, otherwise a cleanly finished mission restarts forever.
-- [ ] **Mission starts after a fixed 12 s, not after the Pixhawk is connected.** If mavros is not
-      connected yet, `ArmRobot` fails and the mission ends without doing anything. Wait for
-      `state/connected` before arming.
-- [ ] **`/manager/set_arming` and `/manager/set_mode` always report success**, before mavros answers.
-      The tree is fine (`ArmRobot` / `SetFlightMode` call mavros directly and check the result),
-      but `run_governer.sh` disarms through `/manager/...`, so a failed disarm goes unnoticed.
+- [x] **Mission crash is not noticed by the supervisor.** Fixed: the mission's exit ends
+      `governer.launch.py` (`bluespark_bringup/launch_exit.py`): mission rc 0 -> launch rc 0,
+      else launch rc 1. `run_governer.sh` stays idle after rc 0 instead of exiting, so docker
+      (`restart: unless-stopped`) does not fly the mission again.
+- [x] **Mission starts after a fixed 12 s, not after the Pixhawk is connected.** If mavros is not
+      connected yet, `ArmRobot` fails and the mission ends without doing anything. Fixed:
+      the launch starts everything at once and the mission (`mission_runtime.run_mission`)
+      waits up to `setup_timeout` for `/mavros/state` connected and for its services.
+- [x] **`/manager/set_arming` and `/manager/set_mode` always report success**, before mavros answers.
+      Fixed: `vehicle_manager_node` removed. The tree (`ArmRobot` / `SetFlightMode`), `./bs` and
+      `run_governer.sh` (`vehicle disarm`) all call mavros directly and check the result.
 - [ ] Clamp PWM to 1100-1900 in the `control/set_*` services (0 = release stays allowed).
 - [ ] Check ArduSub failsafe parameters in QGC (pilot input / GCS loss, `RC_OVERRIDE_TIME`).
 
@@ -69,15 +71,14 @@ them should also be listed here.
 
 ## bluespark_control
 
-- [ ] Three nodes in `vehicle_manager_node` get the same name from `name="vehicle_manager_node"`
-      in `governer.launch.py`. Remove `name=` or merge them into one node.
-- [ ] `StateListener` logs every `/mavros/state` message; log only on change.
+- [x] Decide if `vehicle_manager` (proxy to mavros) is needed. Removed: nothing used it any more
+      (the tree went to mavros directly in f429836, `run_governer.sh` uses `vehicle disarm`).
+      Its `StateListener` was the only log of mode changes in prod; `run_governer.sh` now runs
+      `timeline_recorder` (logs/<date>_prod/timeline.log), which logs every state change.
 - [ ] Confirm `RCMAP_*` params in QGC match the channel mapping in the README.
 - [ ] Confirm the heave direction on the bench (> 1500 up or down?); old code comments disagreed.
-- [ ] Decide if `vehicle_manager` (proxy to mavros) is needed, or `run_governer.sh` should call mavros directly.
-- [ ] Cleanup: unused `import os` in `rc_override_node.py`, duplicate dead-man-switch TODO above
-      `RCOverrideNode`, `stat_subscirber` typo, empty test files, `License decaration` typo in `setup.py`.
-      The first point of the TODO block in `vehicle_manager_node.py` is outdated (the tree already checks).
+- [ ] Cleanup: duplicate dead-man-switch TODO above `RCOverrideNode`, empty test files,
+      `License decaration` typo in `setup.py`.
 
 ---
 
@@ -115,10 +116,11 @@ It is in git at `520869f^` (`src/bluespark_peripherals/`, with a README). When i
       `pgrep -a rpicam`, `sudo ss -ltnp | grep 5000`.
       Then either start the stream on the host (document the service, keep `run_camera_tcp.sh`,
       remove `ExecuteProcess` from the launches) or install `rpicam-apps` in the image.
-- [ ] `governer.launch.py` docstring mentions the removed `benchTest` and `test03.sh`.
-- [ ] `package.xml`: "brain" -> "governer". `side.launch.py` docstring says "front camera".
-- [ ] Merge `front` / `side` / `down` into one `camera.launch.py` with parameters
-      (the three files are identical except for names).
+- [ ] `governer.launch.py` docstring mentions the removed `benchTest`.
+- [x] `package.xml`: "brain" -> "governer". `side.launch.py` docstring says "front camera".
+- [ ] The camera launch logic is now shared in `bluespark_bringup/camera_pi.py`; `front` / `side` /
+      `down.launch.py` only pass the namespace, frame_id and detectors. Optionally merge them into one
+      `camera.launch.py` with a `role` argument if three thin files become a hassle.
 - [ ] Add a README (roles, launch arguments, examples).
 - [ ] Later: bring back down-camera detectors (pipeline, path marker, bin). Old code is in git at
       `7a859a7^` (`src/bluespark_vision/bluespark_vision/detectors/` and `*_node.py`); they publish
@@ -141,8 +143,9 @@ It is in git at `520869f^` (`src/bluespark_peripherals/`, with a README). When i
 
 - [ ] `DEV_TEST.md` runs `benchTest ... skip_fcu:=true`, and `docker-compose.bench.yml` mentions
       `benchTest` in its header. `benchTest` was removed; update both (see `skip_fcu` above).
-- [ ] `run_governer.sh` disarms through `/manager/set_arming`; if `vehicle_manager` is dead the
-      disarm fails silently. Fall back to `/mavros/cmd/arming`.
+- [x] `run_governer.sh` disarms through `/manager/set_arming`; if `vehicle_manager` is dead the
+      disarm fails silently. Fixed: it uses `vehicle disarm` / `vehicle mode MANUAL` (mavros
+      directly, confirmed on `/mavros/state`).
 - [ ] `run_governer.sh` starts with an unexplained `sleep 20`. Document why, or wait for
       `/dev/ttyACM0` / the network instead.
 - [ ] Every container start runs `colcon build`; a commit that does not build means nothing comes

@@ -154,16 +154,17 @@ The bench stack (`docker-compose.bench.yml`) uses the same image. It drives the 
 
 ## Bench testing
 
-This is how the robot is used today: one Pi, connected to the Pixhawk, running the bench stack (flight control without the mission). `./start_docker.sh` does not start bench, so start it by hand, in the repo folder:
+This is how the robot is used today: one Pi, connected to the Pixhawk, running the bench stack (flight control without the mission). `./start_docker.sh` does not start bench; use `./bs`, in the repo folder:
 
 ```bash
 git pull
-./update_docker.sh                                  # only when you want a newer image; skip without internet
-docker compose -f docker-compose.bench.yml up -d
-docker exec -it bluespark_bench bash                # then follow the steps in docker-compose.bench.yml
+./update_docker.sh      # only when you want a newer image; skip without internet
+./bs start              # starts docker-compose.bench.yml, waits until the stack is ready
+./bs test               # check the whole chain (thrusters spin)
+./bs stop               # disarm and stop
 ```
 
-Stop it with `docker compose -f docker-compose.bench.yml down`.
+Guide: [BENCH.md](BENCH.md); what every command does: [docs/bs.md](docs/bs.md). By hand, without `./bs`: `docker compose -f docker-compose.bench.yml up -d`, then `docker exec -it bluespark_bench bash`.
 
 Do **not** install the [boot service](#5-start-automatically-at-boot) on a bench Pi: it starts the normal (prod) stack, and on the governer Pi that arms the thrusters and runs the mission.
 

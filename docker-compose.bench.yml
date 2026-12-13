@@ -1,12 +1,13 @@
 # =============================================================================
 # docker-compose.bench.yml  —  BENCH TESTING on the governer Pi
 #
-# Brings up the FULL flight-control stack (mavros + rc_override + vehicle_manager)
+# EASIEST: use ./bs (see BENCH.md). It runs this file and adds session logs.
+#
+# Brings up the FULL flight-control stack (mavros + rc_override_node)
 # but NO mission — so you can run bench tests by hand without hand-starting
 # mavros every time.
 #
-# It uses governer.launch.py with run_autonomy:=false, which starts the stack in
-# the correct staggered order (mavros t=0, rc_override t=3, vehicle_manager t=5)
+# It uses governer.launch.py with run_autonomy:=false, which starts the stack
 # and then just holds — no autonomy_node, no supervisor, no auto-mission.
 #
 # WORKFLOW:
@@ -20,7 +21,7 @@
 #
 #   # need a second terminal (e.g. emergency disarm)? same container, any time:
 #   docker exec -it bluespark_bench bash
-#     ros2 service call /manager/set_arming std_srvs/srv/SetBool "{data: false}"
+#     source install/setup.bash && ros2 run bluespark_bringup vehicle disarm
 #
 #   docker compose -f docker-compose.bench.yml down      # tear it all down
 #
@@ -42,14 +43,36 @@ services:
     # Host network + privileged: cross-Pi ROS 2 discovery + hardware (serial/I2C).
     network_mode: host
     privileged: true
+    # Run as your host user, not root (same as docker-compose.dev.yml): /workspace
+    # is a bind mount, so files colcon creates as root (build/, install/, log/)
+    # would be root-owned on the host and break `colcon build` / `git` there.
+    # Defaults to 1000; different on your machine? Put UID=... GID=... in .env.
+    # dialout = Pixhawk serial. Switching an existing checkout from root: run once
+    #   sudo chown -R "$(id -u):$(id -g)" build install log logs
+    user: "${UID:-1000}:${GID:-1000}"
+    group_add: [dialout]
 
     volumes:
       - .:/workspace # live-mounted code; git pull + restart, no rebuild
       - /dev:/dev # serial (Pixhawk), I2C, etc.
+      - /etc/localtime:/etc/localtime:ro # Pi's time zone -> log timestamps match the Pi
 
     environment:
       - ROS_DOMAIN_ID=42 # MUST match every other Pi
+      # Keep 0: on Jazzy "1" does NOT pin ROS to 127.0.0.1 (the profile below does).
       - ROS_LOCALHOST_ONLY=0
+      # All ROS traffic on 127.0.0.1 + shared memory, so commands started underwater
+      # (Wi-Fi gone) still reach the stack. Applies to every `docker exec` too.
+      # See the comment in the file.
+      - FASTRTPS_DEFAULT_PROFILES_FILE=/workspace/config/fastdds_localhost.xml
+      # Session log folder, set by ./bs start. Empty when started by hand -> no timeline.log
+      # (log_dir is then left out: ros2 launch rejects an empty `log_dir:=`).
+      - BS_SESSION_DIR=${BS_SESSION_DIR:-}
+      # MAVLink link to the flight controller. Empty = Pixhawk on USB (default
+      # of governer.launch.py). Set by ./bs (./bs sim -> udp://:14550@, where
+      # MAVProxy of ArduSub SITL sends; ./bs start -> empty). By hand:
+      #   FCU_URL=udp://:14550@ docker compose -f docker-compose.bench.yml up -d
+      - FCU_URL=${FCU_URL:-}
 
     # Build (offline-safe) then bring up ONLY the stack, no mission.
     #   - NO `pip install` here: everything is already in the image, so this
@@ -60,9 +83,12 @@ services:
         source /opt/ros/jazzy/setup.bash &&
         colcon build --symlink-install --parallel-workers 2 &&
         source /workspace/install/setup.bash &&
-        exec ros2 launch bluespark_bringup governer.launch.py run_autonomy:=false
+        exec ros2 launch bluespark_bringup governer.launch.py run_autonomy:=false $${FCU_URL:+fcu_url:=$$FCU_URL} $${BS_SESSION_DIR:+log_dir:=$$BS_SESSION_DIR}
       '
 
+    # ros2 launch shuts its nodes down cleanly on SIGINT; on docker's default
+    # SIGTERM it may leave them to be killed hard (no SESSION END in the log).
+    stop_signal: SIGINT
     stop_grace_period: 20s
 
     # Bench: do NOT auto-restart. If the stack dies you want to see why, not have
