@@ -80,15 +80,25 @@ docker image prune -f \
     >/dev/null || echo "Could not delete old images (not a problem)."
 
 # --- 3. What next ------------------------------------------------------------------
-RUNNING="$(docker ps --filter 'name=^bluespark_' --format '{{.Names}}')"
+# Only containers started from THIS image name (prod / bench) still run the old
+# version. Others are left out: e.g. the Dev Container runs bluespark:dev, built
+# locally, which this download does not change.
+NEW_ID="$(image_id)"
+RUNNING=""
+if [ -n "$IMAGE" ]; then
+    for c in $(docker ps --format '{{.Names}}'); do
+        read -r c_image c_id < <(docker inspect -f '{{.Config.Image}} {{.Image}}' "$c" 2>/dev/null) || continue
+        [ "$c_image" = "$IMAGE" ] && [ "$c_id" != "$NEW_ID" ] && RUNNING+="$c "
+    done
+fi
 if [ -n "$RUNNING" ]; then
-    echo "Still running with the old image: $(echo "$RUNNING" | tr '\n' ' ')"
+    echo "Still running with the old image: $RUNNING"
     echo "It switches to the new image when restarted. When it is safe:"
-    if echo "$RUNNING" | grep -qx bluespark_bench; then
+    if [[ " $RUNNING" == *" bluespark_bench "* ]]; then
         echo "  ./bs restart"
     else
         echo "  docker compose --profile prod down && ./start_docker.sh"
     fi
 else
-    echo "Done. Start with ./start_docker.sh (or the bench, see RASPBERRY_PI.md)."
+    echo "Done. Start with ./start_docker.sh (robot) or ./bs start / ./bs sim (bench)."
 fi
