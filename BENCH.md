@@ -36,7 +36,7 @@ commands: [docs/bs.md](docs/bs.md). Read it once.
 3. The Pixhawk is wired to the Pi's GPIO pins (`/dev/ttyAMA0`, 57600 baud; the
    Pi needs `dtparam=uart0=on` in `/boot/firmware/config.txt`).
 4. Nothing else is using the Pixhawk: if the production stack runs on this Pi,
-   stop it first: `docker compose -f docker-compose.prod.yml down`.
+   stop it first: `docker compose --profile prod down`.
 
 ---
 
@@ -149,6 +149,9 @@ SITL (the Pixhawk firmware compiled for Linux) drives the BlueROV2 in Gazebo.
 Runs on a laptop; nothing is plugged in. Everything below the start works the
 same: `./bs test`, `./bs mission <name>`, `./bs pwm ...`, `./bs logs`, `./bs stop`.
 
+0. Once (and for a newer image): `./update_docker.sh` here. It downloads the
+   image for the laptop's processor (x86); `IMAGE_TAG=latest-base` in `.env`
+   is enough for the simulation and smaller.
 1. Start the simulation by hand, in the `bs_sim` container (repo
    `bluespark-simulation`, `./start_docker.sh`; see its README):
    - terminal 1: `bash scripts/run_gazebo.sh`
@@ -393,13 +396,13 @@ ros2 run bluespark_bringup vehicle status        # the same tools ./bs uses
 ros2 run bluespark_bringup mission_runner forwardTurnBack
 ```
 
-Without `./bs` at all: `docker compose -f docker-compose.bench.yml up -d` /
-`down` (no session logs then).
+Without `./bs` at all: `docker compose --profile bench up -d` /
+`docker compose --profile bench down` (no session logs then).
 
 ---
 
 ## What `./bs` is not
 
-- **Not production.** It uses `docker-compose.bench.yml` (stack without a mission).
-  The production setup (`docker-compose.prod.yml`, `run_governer.sh`) is untouched.
+- **Not production.** It uses the `bench` profile of `compose.yaml` (stack without a mission).
+  The production setup (profile `prod`, `run_governer.sh`) is untouched.
 - **No cameras.** Governer only.

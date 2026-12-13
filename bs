@@ -27,7 +27,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 cd "$REPO" || exit 1
 
-COMPOSE=(docker compose -f docker-compose.bench.yml)
+COMPOSE=(docker compose --profile bench)   # compose.yaml, service bluespark_bench
 CONTAINER=bluespark_bench
 LOGS=logs
 CURRENT="$LOGS/.current"   # path of the running session, e.g. logs/2026-11-23_21-10-00
@@ -140,7 +140,7 @@ cmd_start() {
         others="$(docker ps --format '{{.Names}}' | grep '^bluespark_' | grep -vx "$CONTAINER")"
         if [ -n "$others" ]; then
             fail "Another BlueSpark container is running: $others"
-            echo "Stop it first, e.g.: docker compose -f docker-compose.prod.yml down"
+            echo "Stop it first, e.g.: docker compose --profile prod down"
             return 1
         fi
     fi

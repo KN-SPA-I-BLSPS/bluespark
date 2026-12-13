@@ -92,7 +92,7 @@ disarm() {
     vehicle="$(ros2 pkg prefix bluespark_bringup)/lib/bluespark_bringup/vehicle"
     # Normally each takes ~1-2 s. The timeouts only matter when something is
     # broken; they are long enough for `vehicle` to print WHY it failed, and keep
-    # cleanup within stop_grace_period in docker-compose.prod.yml (40 s):
+    # cleanup within stop_grace_period in compose.yaml (prod: 40 s):
     # disarm 15 s + fallback 10 s (a fresh `ros2 service call` needs ~6 s)
     # + mode 8 s + stopping the launch 5 s.
     echo "-- Disarming the vehicle + thrusters to 1500 --"
@@ -127,7 +127,7 @@ while true; do
     uptime=$((run_end - run_start))
 
     # Clean finish (rc=0): mission done -> tidy up and stay idle. Do NOT exit:
-    # docker-compose.prod.yml has restart: unless-stopped, so exiting would
+    # compose.yaml (prod) has restart: unless-stopped, so exiting would
     # restart the container and run the mission again. Start a new run with
     # `docker restart bluespark_governer`.
     if [ "$rc" -eq 0 ]; then

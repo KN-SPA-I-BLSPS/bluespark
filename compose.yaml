@@ -1,0 +1,218 @@
+# =============================================================================
+# compose.yaml: every way to run BlueSpark in Docker, one service per profile.
+#
+#   profile  service          what                                     usually started by
+#   prod     bluespark        the robot: role from WHICH_RPI (.env)    ./start_docker.sh (and at boot)
+#   bench    bluespark_bench  stack without a mission, for testing     ./bs start / ./bs sim
+#   dev      bluespark_dev    laptop / Dev Container, image built here docker compose --profile dev ...
+#   devtest  front, governer  two-terminal laptop test (DEV_TEST.md)   docker compose --profile devtest ...
+#
+# (Service names are the ones from the old docker-compose.*.yml files, so
+# containers started with those are still found by `down`.)
+#
+# A service only starts with its profile: `docker compose --profile bench up -d`
+# (or COMPOSE_PROFILES=bench in the environment / .env). A plain
+# `docker compose up` starts nothing ("no service selected"), and
+# `docker compose --profile bench down` stops only bench, never prod.
+# Always give the profile, also for logs / restart / down.
+#
+# prod and bench drive the same Pixhawk and thrusters: never both at once on one
+# Pi. Compose does not prevent it; ./start_docker.sh and ./bs check it.
+#
+# Image (prod, bench): prebuilt by GitHub (.github/workflows/docker-image.yml)
+# for ARM (Pis) and x86 (laptops), downloaded by ./update_docker.sh, never built
+# on a Pi. IMAGE_TAG in .env picks it:
+#   latest (default)  full: every role, with vision (YOLO)
+#   latest-base       base: no vision, smaller and faster to download; enough
+#                     for the governer, bench and sim (NOT for camera roles)
+#   <commit hash>[-base], pr-<number>[-base]: older image / pull request test
+# =============================================================================
+
+x-image: &image
+  image: ghcr.io/kn-spa-i-blsps/bluespark:${IMAGE_TAG:-latest}
+
+# Host network + privileged: ROS 2 discovery between the Pis and containers,
+# and hardware access (camera, I2C, serial).
+x-host: &host
+  network_mode: host
+  privileged: true
+
+x-ros-env: &ros-env
+  ROS_DOMAIN_ID: "42" # MUST be identical on all Pis and laptops
+  ROS_LOCALHOST_ONLY: "0"
+
+# Laptop services: X11 so OpenCV / matplotlib windows show on the screen.
+x-x11-env: &x11-env
+  DISPLAY: ${DISPLAY:-:0}
+  QT_X11_NO_MITSHM: "1"
+
+services:
+  # ---------------------------------------------------------------------------
+  # The robot. The SAME image on every Pi; WHICH_RPI (.env) picks the role:
+  #   front | down | side -> camera: colcon build, ros2 launch <role>.launch.py
+  #                          (needs the full image: IMAGE_TAG latest, not -base)
+  #   governer            -> run_governer.sh: builds, launches governer.launch.py,
+  #                          supervises (restart on crash, disarm on exit)
+  # The governer ARMS AND RUNS THE MISSION by itself when it starts.
+  bluespark:
+    <<: [*image, *host]
+    profiles: [prod]
+    container_name: bluespark_${WHICH_RPI:-unset}
+    volumes:
+      # Live-mounted code: update a Pi with `git pull` + restart, no new image.
+      - .:/workspace
+      - /dev:/dev
+    environment:
+      <<: *ros-env
+      # Not `:?`: compose reads the whole file for every profile, and the bench
+      # must work on a Pi without a role. Checked below and in ./start_docker.sh.
+      WHICH_RPI: ${WHICH_RPI:-}
+    command: >
+      bash -c '
+        source /opt/ros/jazzy/setup.bash &&
+        if [ -z "$$WHICH_RPI" ]; then
+          echo "No role: set WHICH_RPI in .env (front|down|side|governer)" >&2; exit 1 ;
+        elif [ "$$WHICH_RPI" = "governer" ]; then
+          exec bash /workspace/run_governer.sh ;
+        else
+          colcon build --symlink-install --parallel-workers 2 &&
+          source /workspace/install/setup.bash &&
+          exec ros2 launch bluespark_bringup $${WHICH_RPI}.launch.py ;
+        fi
+      '
+    # docker stop waits this long before SIGKILL (default 10 s). run_governer.sh
+    # needs up to ~38 s to disarm (vehicle disarm, confirmed, + fallback), set
+    # MANUAL and stop the launch cleanly when something is broken; ~5 s normally.
+    stop_grace_period: 40s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Bench testing on the governer Pi: mavros + rc_override, NO mission
+  # (governer.launch.py run_autonomy:=false). Use ./bs (BENCH.md, docs/bs.md);
+  # by hand: docker compose --profile bench up -d / down.
+  bluespark_bench:
+    <<: [*image, *host]
+    profiles: [bench]
+    container_name: bluespark_bench
+    # Your host user, not root: /workspace is a bind mount, so files colcon
+    # creates as root (build/, install/, log/) would be root-owned on the host.
+    # Defaults to 1000; different on your machine? Put UID=... GID=... in .env.
+    # dialout = Pixhawk serial. Switching an existing checkout from root: once
+    #   sudo chown -R "$(id -u):$(id -g)" build install log logs
+    user: "${UID:-1000}:${GID:-1000}"
+    group_add: [dialout]
+    volumes:
+      - .:/workspace
+      - /dev:/dev
+      - /etc/localtime:/etc/localtime:ro # Pi's time zone -> log timestamps match the Pi
+    environment:
+      <<: *ros-env
+      # All ROS traffic on 127.0.0.1 + shared memory, so commands started
+      # underwater (Wi-Fi gone) still reach the stack. Applies to every
+      # `docker exec` too. Bench only: prod talks to the camera Pis. See the file.
+      FASTRTPS_DEFAULT_PROFILES_FILE: /workspace/config/fastdds_localhost.xml
+      # Session log folder, set by ./bs start. Empty when started by hand -> no
+      # timeline.log (log_dir is then left out: ros2 launch rejects `log_dir:=`).
+      BS_SESSION_DIR: ${BS_SESSION_DIR:-}
+      # MAVLink link to the flight controller. Empty = governer.launch.py's
+      # default (the Pixhawk). ./bs sim sets udp://:14550@ (ArduSub SITL).
+      FCU_URL: ${FCU_URL:-}
+    # Build (offline: everything is in the image), then the stack only.
+    command: >
+      bash -c '
+        source /opt/ros/jazzy/setup.bash &&
+        colcon build --symlink-install --parallel-workers 2 &&
+        source /workspace/install/setup.bash &&
+        exec ros2 launch bluespark_bringup governer.launch.py run_autonomy:=false $${FCU_URL:+fcu_url:=$$FCU_URL} $${BS_SESSION_DIR:+log_dir:=$$BS_SESSION_DIR}
+      '
+    # ros2 launch shuts its nodes down cleanly on SIGINT; on docker's default
+    # SIGTERM it may leave them to be killed hard (no SESSION END in the log).
+    stop_signal: SIGINT
+    stop_grace_period: 20s
+    # Do NOT auto-restart: if the stack dies you want to see why.
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # Laptop: the image is built here from the Dockerfile, so changes to the
+  # Dockerfile can be tried before CI publishes them. (Only running things,
+  # e.g. ./bs sim? The published image works on laptops too: ./update_docker.sh.)
+  # DEV_TARGET=base builds it without vision (faster).
+  #   docker compose --profile dev build
+  #   docker compose --profile dev run --rm bluespark_dev   # builds the workspace, then a shell
+  # The Dev Container (.devcontainer/) uses this service too.
+  bluespark_dev:
+    <<: *host
+    profiles: [dev]
+    build:
+      context: .
+      target: ${DEV_TARGET:-full}
+    image: bluespark:dev
+    container_name: bluespark_dev
+    stdin_open: true
+    tty: true
+    # Your host user, not root (see bluespark_bench): files in /workspace stay yours.
+    user: "${UID:-1000}:${GID:-1000}"
+    group_add: [video, dialout] # cameras + serial (Pixhawk) as non-root
+    volumes:
+      - .:/workspace
+      - /dev:/dev
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    environment:
+      <<: [*ros-env, *x11-env]
+    command: >
+      bash -c '
+        source /opt/ros/jazzy/setup.bash &&
+        colcon build --symlink-install --parallel-workers 2 &&
+        source /workspace/install/setup.bash &&
+        exec bash
+      '
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # Two-terminal laptop test, one container per role (DEV_TEST.md). Uses the
+  # bluespark:dev image and the workspace built by bluespark_dev first.
+  front:
+    <<: *host
+    profiles: [devtest]
+    image: bluespark:dev
+    container_name: bluespark_front
+    stdin_open: true
+    tty: true
+    user: "${UID:-1000}:${GID:-1000}"
+    group_add: [video, dialout]
+    volumes:
+      - .:/workspace
+      - /dev:/dev
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    environment:
+      <<: [*ros-env, *x11-env]
+    command: >
+      bash -c '
+        source /opt/ros/jazzy/setup.bash &&
+        source /workspace/install/setup.bash &&
+        exec ros2 launch bluespark_bringup front.launch.py camera_mode:=usb
+      '
+    restart: "no"
+
+  governer:
+    <<: *host
+    profiles: [devtest]
+    image: bluespark:dev
+    container_name: bluespark_governer # like prod's governer: ./bs and start_docker.sh see it
+    stdin_open: true
+    tty: true
+    user: "${UID:-1000}:${GID:-1000}"
+    group_add: [video, dialout]
+    volumes:
+      - .:/workspace
+      - /dev:/dev
+    environment:
+      <<: *ros-env
+    # Shell only: stack + mission are started by hand (DEV_TEST.md).
+    command: >
+      bash -c '
+        source /opt/ros/jazzy/setup.bash &&
+        source /workspace/install/setup.bash &&
+        exec bash
+      '
+    restart: "no"

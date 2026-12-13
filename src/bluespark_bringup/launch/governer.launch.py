@@ -33,7 +33,7 @@ DEV vs PROD:
         ros2 launch bluespark_bringup governer.launch.py run_autonomy:=false
         # then, in another shell in the same container:
         ros2 run bluespark_autonomy benchTest --ros-args -p mission:=wiggle
-    This is what docker-compose.bench.yml uses so you never hand-start mavros.
+    This is what the bench (compose.yaml, ./bs) uses so you never hand-start mavros.
 SCOPE — this launch only STARTS the stack and turns the mission's exit code into
 its own. It does NOT restart the stack or disarm. Those stay in run_governer.sh.
 

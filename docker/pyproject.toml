@@ -1,0 +1,68 @@
+# =============================================================================
+# Python packages of the Docker image (NOT a Python package of ours).
+#
+# uv locks them in uv.lock (exact versions + hashes, one file for arm64 Pis and
+# amd64 laptops), and the Dockerfile installs exactly that, so rebuilding the
+# image never brings new versions by surprise.
+#
+#   dependencies          -> image `base` (governer, bench, sim)
+#   optional `vision`     -> image `full` (adds YOLO; camera roles)
+#
+# Change a package: edit this file, then (from this folder, uv on the laptop):
+#   uv lock                          # after adding / removing a package
+#   uv lock --upgrade-package torch  # newer version of one package
+#   uv lock --upgrade                # newer versions of everything
+# and commit pyproject.toml + uv.lock together. CI then builds a new image.
+#
+# Packages from apt (rclpy, cv_bridge, python3-opencv, ...) are NOT listed here:
+# they come with ROS. Everything is installed into the system Python, not a
+# venv: programs built by colcon start with #!/usr/bin/python3.
+# =============================================================================
+
+[project]
+name = "bluespark-image"
+version = "0"
+requires-python = "==3.12.*" # Ubuntu 24.04 / ROS 2 Jazzy
+
+dependencies = [
+    # cv_bridge (apt) is built against numpy 1.x: numpy 2 would break it.
+    "numpy<2",
+    # MAVLink tools (MAVProxy's own dependencies: see dependency-metadata below)
+    "pymavlink",
+    "pyserial",
+    "defusedxml",
+    "pynmeagps",
+    "MAVProxy",
+    # GPIO / I2C (PCA9685)
+    "lgpio",
+    "adafruit-blinka",
+    "adafruit-circuitpython-pca9685",
+    "adafruit-circuitpython-motor",
+]
+
+[project.optional-dependencies]
+# torch from the CPU-only index (see below): the default PyPI build for Linux
+# pulls ~4.5 GB of NVIDIA CUDA libraries the Pis cannot use.
+vision = ["ultralytics", "torch", "torchvision"]
+
+[tool.uv]
+package = false
+# Only what the image runs on: Linux on arm64 (Pis) and amd64 (laptops).
+environments = [
+    "sys_platform == 'linux' and (platform_machine == 'aarch64' or platform_machine == 'x86_64')",
+]
+
+# MAVProxy declares heavy GUI dependencies (matplotlib, opencv-python, vtk, ...)
+# that the console tool does not need; this used to be `pip install --no-deps`.
+[[tool.uv.dependency-metadata]]
+name = "mavproxy"
+requires-dist = ["pymavlink", "pyserial", "numpy", "defusedxml", "pynmeagps"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true # only for the packages listed in tool.uv.sources
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }

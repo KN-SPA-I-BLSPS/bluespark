@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # =============================================================================
-# update_docker.sh: download the newest BlueSpark Docker image to this Pi
+# update_docker.sh: download the newest BlueSpark Docker image to this Pi (or laptop)
 #
 # The image is NOT built on the Pi. GitHub builds it (.github/workflows/
 # docker-image.yml) and publishes it as ghcr.io/kn-spa-i-blsps/bluespark.
-# This script only downloads it (about 4 GB the first time, later only what
-# changed) and deletes old BlueSpark images. It starts and stops nothing:
+# This script only downloads it (a few GB the first time, later only what
+# changed) and deletes old BlueSpark images. The image exists for ARM (Pis)
+# and x86 (laptops, e.g. for ./bs sim); Docker picks the right one. It starts and stops nothing:
 # a running container keeps its image until it is restarted.
 #
 # It is separate from start_docker.sh on purpose, so a download only happens
 # when you ask for it (not over a phone hotspot, not before every start).
 #
-# Usage, on the Pi (works from any folder), for prod and bench alike:
+# Usage, on a Pi or a laptop (works from any folder), for prod and bench alike:
 #   ./update_docker.sh
 #
 # IMAGE_TAG in .env picks another image than `latest` (see env.example).
@@ -22,9 +23,10 @@ set -euo pipefail
 # docker compose looks for its files and for .env in the current folder.
 cd "$(dirname "$(realpath "$0")")"
 
-# Prod and bench use the same image. The bench file is used here because it
-# does not need WHICH_RPI, so this works on any Pi, with or without a role.
-COMPOSE=(docker compose -f docker-compose.bench.yml)
+# Prod and bench use the same image (IMAGE_TAG in .env, compose.yaml). The bench
+# service is used here because it does not need WHICH_RPI, so this works on any
+# Pi, with or without a role.
+COMPOSE=(docker compose --profile bench)
 PULL_TIMEOUT=900 # s; a first download over slow Wi-Fi can take minutes
 
 # IMAGE is only used for the messages below, so failing to read it (e.g. an
@@ -78,15 +80,25 @@ docker image prune -f \
     >/dev/null || echo "Could not delete old images (not a problem)."
 
 # --- 3. What next ------------------------------------------------------------------
-RUNNING="$(docker ps --filter 'name=^bluespark_' --format '{{.Names}}')"
+# Only containers started from THIS image name (prod / bench) still run the old
+# version. Others are left out: e.g. the Dev Container runs bluespark:dev, built
+# locally, which this download does not change.
+NEW_ID="$(image_id)"
+RUNNING=""
+if [ -n "$IMAGE" ]; then
+    for c in $(docker ps --format '{{.Names}}'); do
+        read -r c_image c_id < <(docker inspect -f '{{.Config.Image}} {{.Image}}' "$c" 2>/dev/null) || continue
+        [ "$c_image" = "$IMAGE" ] && [ "$c_id" != "$NEW_ID" ] && RUNNING+="$c "
+    done
+fi
 if [ -n "$RUNNING" ]; then
-    echo "Still running with the old image: $(echo "$RUNNING" | tr '\n' ' ')"
+    echo "Still running with the old image: $RUNNING"
     echo "It switches to the new image when restarted. When it is safe:"
-    if echo "$RUNNING" | grep -qx bluespark_bench; then
-        echo "  docker compose -f docker-compose.bench.yml down && docker compose -f docker-compose.bench.yml up -d"
+    if [[ " $RUNNING" == *" bluespark_bench "* ]]; then
+        echo "  ./bs restart"
     else
-        echo "  docker compose -f docker-compose.prod.yml down && ./start_docker.sh"
+        echo "  docker compose --profile prod down && ./start_docker.sh"
     fi
 else
-    echo "Done. Start with ./start_docker.sh (or the bench, see RASPBERRY_PI.md)."
+    echo "Done. Start with ./start_docker.sh (robot) or ./bs start / ./bs sim (bench)."
 fi

@@ -4,7 +4,7 @@ Cel: sprawdzić, że łańcuch **kamera → `vision_node` → blackboard → `Ap
 próbuje ruszyć silnikami (czyli że na `/mavros/rc/override` pojawiają się PWM-y ≠ 1500).
 Bez Pixhawka i bez mavrosa, więc nic się fizycznie nie kręci.
 
-Dwa kontenery z `docker-compose.dev.yml`: `front` (kamera + YOLO) i `governer` (shell: sterowanie + misja).
+Dwa kontenery z `compose.yaml` (profil `devtest`): `front` (kamera + YOLO) i `governer` (shell: sterowanie + misja).
 
 > Ten dokument jest napisany bez uruchamiania. Przejdź go ręcznie i zanotuj, co nie zadziałało (sekcja 6).
 
@@ -19,21 +19,21 @@ Dwa kontenery z `docker-compose.dev.yml`: `front` (kamera + YOLO) i `governer` (
 
 ## 1. Build (raz, albo po zmianach w `setup.py`/nowych plikach)
 ```bash
-docker compose -f docker-compose.dev.yml build
-docker compose -f docker-compose.dev.yml run --rm bluespark_dev
+docker compose --profile dev build
+docker compose --profile dev run --rm bluespark_dev
 # w środku poczeka na colcon build, wyląduje w shellu → wyjdź: exit
 ```
 Zmiany w istniejących plikach `.py` nie wymagają rebuildu (`--symlink-install`).
 
 ## 2. Terminal 1: front (kamera + YOLO)
 ```bash
-docker compose -f docker-compose.dev.yml up front
+docker compose --profile devtest up front
 ```
 Oczekiwane w logach: `Publishing camera feed (mode=usb, 640x480@30.0fps, ...)`, brak błędu ładowania `best.pt`.
 
 ## 3. Terminal 2: governer (sterowanie, bez mavrosa)
 ```bash
-docker compose -f docker-compose.dev.yml run --rm governer
+docker compose --profile devtest run --rm governer
 ```
 W środku shella:
 ```bash
@@ -70,11 +70,9 @@ Kolejność kanałów: `[0]` pitch, `[1]` roll, `[2]` heave, `[3]` yaw, `[4]` su
   Zobacz, czy `label` występuje w `object_config.json`.
 - `vision_node` używa `imgsz=224` i progu 0.5, słaba kamera laptopa może niczego nie wykryć.
 - Kamera: `camera_mode:=usb` czyta `/dev/video0`. Jeśli laptop ma więcej urządzeń, indeks 0 jest na sztywno w `camera.py`.
-- Pin `setuptools==65.7.0` jest tylko w `docker-compose.prod.yml`, a dev go nie używa. Jeśli `colcon build` ostrzega o
-  `setup.py develop`, to ten sam problem.
 - Gdy to zadziała, kolejne kroki to mavros w SITL (ArduSub) i test z uzbrojeniem.
 
 ## 7. Sprzątanie
 ```bash
-docker compose -f docker-compose.dev.yml down
+docker compose --profile devtest down
 ```
