@@ -141,8 +141,7 @@ It is in git at `520869f^` (`src/bluespark_peripherals/`, with a README). When i
 
 ## Infra (Docker, compose, scripts, docs)
 
-- [ ] `DEV_TEST.md` runs `benchTest ... skip_fcu:=true`, and `docker-compose.bench.yml` mentions
-      `benchTest` in its header. `benchTest` was removed; update both (see `skip_fcu` above).
+- [ ] `DEV_TEST.md` runs `benchTest ... skip_fcu:=true`. `benchTest` was removed; update it (see `skip_fcu` above).
 - [x] `run_governer.sh` disarms through `/manager/set_arming`; if `vehicle_manager` is dead the
       disarm fails silently. Fixed: it uses `vehicle disarm` / `vehicle mode MANUAL` (mavros
       directly, confirmed on `/mavros/state`).
@@ -154,15 +153,20 @@ It is in git at `520869f^` (`src/bluespark_peripherals/`, with a README). When i
       (`sudo rm -rf build install log` to clean). For the dev compose consider `user: "${UID}:${GID}"`.
 - [ ] Put `bluespark.service` (systemd unit that starts prod on boot) into the repo, e.g.
       `deploy/bluespark.service`, with install instructions. Today it only lives on the Pis.
-- [ ] The governer image builds YOLO/torch it never uses. Add a build arg (e.g. `WITH_VISION=0/1`).
+- [x] The governer image builds YOLO/torch it never uses. Done: Dockerfile stages `base` (no vision,
+      `IMAGE_TAG=latest-base`) and `full` (`latest`); torch is CPU-only (no 4.5 GB of CUDA).
 - [ ] Use the geographiclib script shipped with mavros
       (`/opt/ros/jazzy/lib/mavros/install_geographiclib_datasets.sh`) instead of downloading it from master.
 - [ ] `pip install lgpio` may fail to build on the Pi (Python 3.12, ARM); fallback: apt `python3-lgpio`.
-- [ ] Remove legacy `docker-compose.yml` (old X11 compose, picked by a bare `docker compose up`)
-      and point `run_docker_gui.sh` at `docker-compose.dev.yml`.
-- [ ] Remove unused `steady_requirements.txt` (`opencv-python` conflicts with apt `python3-opencv`).
+- [x] Remove legacy `docker-compose.yml` and point `run_docker_gui.sh` at the dev compose. Done: one
+      `compose.yaml` with profiles (prod, bench, dev, devtest) replaces all docker-compose.*.yml.
+- [x] Remove unused `steady_requirements.txt`. Done; Python packages are in `docker/pyproject.toml` + `uv.lock`.
+- [ ] Two `cv2` in the full image: `opencv-python` from pip (pulled by ultralytics) shadows apt
+      `python3-opencv`, which `cv_bridge` is built against. Left as before for now.
+- [ ] Faster image download / unpacking on the Pis: zstd layer compression (needs Docker >= 23 on
+      every Pi; check `docker version` first).
 - [ ] `env.example`: says `cp .env.example .env` (file has no dot); `down` description is outdated.
-- [ ] `docker-compose.prod.yml` header: the role/supervisor note is garbled
-      ("role = governer, supervisor = governer"); add a warning that the governer auto-arms.
+- [x] Prod compose header: the role/supervisor note was garbled. Done in `compose.yaml`, with a
+      warning that the governer arms and runs the mission by itself.
 - [ ] Root `README.md`: still lists `libgl1-mesa-glx`, describes only vision/interfaces/control, no
       architecture and no run instructions.

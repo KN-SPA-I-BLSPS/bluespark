@@ -1,0 +1,6 @@
+# The image needs only the Dockerfile and docker/ (Python packages); the code is
+# mounted into the container at run time. Keep the build context small: build/,
+# install/, logs/ (bags) can be gigabytes.
+*
+!docker/pyproject.toml
+!docker/uv.lock

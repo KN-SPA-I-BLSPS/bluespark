@@ -6,11 +6,12 @@
 {
   "name": "BlueSpark (ROS 2 Jazzy)",
 
-  // Reuse the existing dev setup (same image, /workspace mount, host network,
-  // /dev access, ROS_DOMAIN_ID, X11). The second file only renames the
-  // container so it doesn't clash with a manually started bluespark_dev.
+  // Reuse the dev service of compose.yaml (same image, /workspace mount, host
+  // network, /dev access, ROS_DOMAIN_ID, X11). The second file renames the
+  // container so it doesn't clash with a manually started bluespark_dev, and
+  // drops its `dev` profile so editors find the service (see that file).
   "dockerComposeFile": [
-    "../docker-compose.dev.yml",
+    "../compose.yaml",
     "docker-compose.devcontainer.yml"
   ],
   "service": "bluespark_dev",

@@ -10,9 +10,15 @@
 #   ghcr.io/kn-spa-i-blsps/bluespark:<commit hash>  every image built on main (for rollback)
 #   ghcr.io/kn-spa-i-blsps/bluespark:pr-<number>    test image of a pull request
 #
+# Two variants of each (Dockerfile stages), the same tags with -base for base:
+#   full  (:latest, :<hash>, :pr-<n>)                 everything, all roles (vision too)
+#   base  (:latest-base, :<hash>-base, :pr-<n>-base)  without vision: governer, bench, sim
+# full is built on top of base and shares its layers. "Run workflow" can build
+# base only (faster, while vision is not used).
+#
 # When it runs:
-#   - push to main that changes the recipe (Dockerfile, requirements.txt) or
-#     this file                      -> build, publish as `latest` + commit hash
+#   - push to main that changes the recipe (Dockerfile, docker/: the Python
+#     packages) or this file         -> build, publish as `latest` + commit hash
 #   - pull request that changes them -> build, publish as `pr-<number>`. This
 #                                       shows before the merge that the recipe
 #                                       builds on ARM, and a Pi can try the
@@ -30,17 +36,28 @@ on:
     branches: [main]
     paths:
       - Dockerfile
-      - requirements.txt
+      - .dockerignore
+      - docker/**
       - .github/workflows/docker-image.yml
   pull_request:
     paths:
       - Dockerfile
-      - requirements.txt
+      - .dockerignore
+      - docker/**
       - .github/workflows/docker-image.yml
   workflow_dispatch:
+    inputs:
+      full:
+        description: "Also build full (with vision). Off = base only, faster."
+        type: boolean
+        default: true
 
 env:
   IMAGE: ghcr.io/kn-spa-i-blsps/bluespark
+  # Layer cache between runs (each run starts on an empty machine): a change
+  # to the Python packages then does not rebuild the apt layers. Kept as one
+  # more tag of the package; mode=max also keeps the intermediate layers.
+  CACHE: ghcr.io/kn-spa-i-blsps/bluespark:buildcache
 
 jobs:
   build:
@@ -82,8 +99,9 @@ jobs:
       # Pick the image's tags (name labels) for this run:
       #   main         -> `latest` and the full commit hash
       #   pull request -> `pr-<number>`, so a test image never replaces `latest`
+      # base gets the same tags with "-base" at the end.
       # It also produces labels that show the package as part of this repository.
-      - name: Choose the image tags
+      - name: Choose the image tags (full)
         id: meta
         uses: docker/metadata-action@v6
         with:
@@ -93,13 +111,44 @@ jobs:
             type=sha,format=long,prefix=,enable={{is_default_branch}}
             type=ref,event=pr
 
-      - name: Build the image (and publish it)
+      - name: Choose the image tags (base)
+        id: meta_base
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: suffix=-base,onlatest=true
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=long,prefix=,enable={{is_default_branch}}
+            type=ref,event=pr
+
+      - name: Build base (and publish it)
         uses: docker/build-push-action@v7
         with:
           context: . # build from the files checked out above
+          target: base
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta_base.outputs.tags }}
+          labels: ${{ steps.meta_base.outputs.labels }}
+          cache-from: type=registry,ref=${{ env.CACHE }}
+          # Only runs that publish may write the cache.
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0},mode=max', env.CACHE) || '' }}
+          # Publish one plain image, without extra attestation entries, so the
+          # Packages page and `docker save` (offline copy, see README) stay simple.
+          provenance: false
+
+      # Same builder, right after base: reuses all of base's layers and only
+      # adds vision. Skipped when "Run workflow" was started with full off
+      # (on push / pull request inputs.full is empty, so full is built).
+      - name: Build full (and publish it)
+        if: inputs.full != false
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: full
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Publish one plain image, without extra attestation entries, so the
-          # Packages page and `docker save` (offline copy, see README) stay simple.
+          cache-from: type=registry,ref=${{ env.CACHE }}
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0},mode=max', env.CACHE) || '' }}
           provenance: false

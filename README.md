@@ -29,7 +29,7 @@ The Docker image is pre-configured with the following stack. If you choose to bu
 - **Build System**: colcon (python3-colcon-common-extensions)
 - **Python**: Python 3 and pip
 - **System Libraries**: libgl1-mesa-glx (required for OpenGL/graphical interfaces)
-- **Python Packages**: Specific Python dependencies are listed in the `requirements.txt` file.
+- **Python Packages**: listed in `docker/pyproject.toml`, locked in `docker/uv.lock` (installed into the Docker image with uv).
 
 # Running on the Raspberry Pis
 The Pis do not build the Docker image: GitHub builds it and the Pis download it. Every day, in the repo folder on a Pi:

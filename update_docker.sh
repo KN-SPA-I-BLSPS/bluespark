@@ -22,9 +22,10 @@ set -euo pipefail
 # docker compose looks for its files and for .env in the current folder.
 cd "$(dirname "$(realpath "$0")")"
 
-# Prod and bench use the same image. The bench file is used here because it
-# does not need WHICH_RPI, so this works on any Pi, with or without a role.
-COMPOSE=(docker compose -f docker-compose.bench.yml)
+# Prod and bench use the same image (IMAGE_TAG in .env, compose.yaml). The bench
+# service is used here because it does not need WHICH_RPI, so this works on any
+# Pi, with or without a role.
+COMPOSE=(docker compose --profile bench)
 PULL_TIMEOUT=900 # s; a first download over slow Wi-Fi can take minutes
 
 # IMAGE is only used for the messages below, so failing to read it (e.g. an
@@ -83,9 +84,9 @@ if [ -n "$RUNNING" ]; then
     echo "Still running with the old image: $(echo "$RUNNING" | tr '\n' ' ')"
     echo "It switches to the new image when restarted. When it is safe:"
     if echo "$RUNNING" | grep -qx bluespark_bench; then
-        echo "  docker compose -f docker-compose.bench.yml down && docker compose -f docker-compose.bench.yml up -d"
+        echo "  ./bs restart"
     else
-        echo "  docker compose -f docker-compose.prod.yml down && ./start_docker.sh"
+        echo "  docker compose --profile prod down && ./start_docker.sh"
     fi
 else
     echo "Done. Start with ./start_docker.sh (or the bench, see RASPBERRY_PI.md)."

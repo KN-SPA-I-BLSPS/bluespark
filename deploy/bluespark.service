@@ -31,10 +31,10 @@ Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=@REPO@
 ExecStart=@REPO@/start_docker.sh
-ExecStop=/usr/bin/docker compose -f docker-compose.prod.yml down
+ExecStop=/usr/bin/docker compose --profile prod down
 # Starting takes seconds; nothing is downloaded at boot.
 TimeoutStartSec=2min
-# docker-compose.prod.yml gives the container 20 s to stop (governer disarm).
+# compose.yaml gives the prod container 40 s to stop (governer disarm).
 TimeoutStopSec=60
 
 [Install]

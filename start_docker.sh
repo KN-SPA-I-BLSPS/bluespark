@@ -28,7 +28,7 @@ set -euo pipefail
 # docker compose looks for its files and for .env in the current folder.
 cd "$(dirname "$(realpath "$0")")"
 
-COMPOSE=(docker compose -f docker-compose.prod.yml)
+COMPOSE=(docker compose --profile prod)   # compose.yaml, service bluespark
 
 # --- 1. Checks ---------------------------------------------------------------
 ROLE="$(sed -n 's/^WHICH_RPI=//p' .env 2>/dev/null || true)"
@@ -42,7 +42,7 @@ echo "Role of this Pi: $ROLE"
 # The bench stack drives the same Pixhawk and thrusters as prod: never both at once.
 if [ "$(docker inspect -f '{{.State.Running}}' bluespark_bench 2>/dev/null)" = "true" ]; then
     echo "The bench stack (bluespark_bench) is running. Stop it first:"
-    echo "  docker compose -f docker-compose.bench.yml down"
+    echo "  docker compose --profile bench down"
     exit 1
 fi
 
@@ -55,7 +55,7 @@ fi
 if [ "$(docker inspect -f '{{.State.Running}}' bluespark_governer 2>/dev/null)" = "true" ]; then
     echo "bluespark_governer is already running (maybe mid-mission): leaving it alone."
     echo "To restart it (e.g. with a new image), when it is safe:"
-    echo "  docker compose -f docker-compose.prod.yml down && ./start_docker.sh"
+    echo "  docker compose --profile prod down && ./start_docker.sh"
     if [ -t 1 ]; then
         echo "Showing logs: Ctrl+C closes this view, the robot keeps running."
         "${COMPOSE[@]}" logs -f

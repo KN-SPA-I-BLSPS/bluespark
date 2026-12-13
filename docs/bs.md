@@ -42,7 +42,7 @@ logic is Python in `src/bluespark_bringup/`:
 | Piece | File | Role |
 | :-- | :-- | :-- |
 | `bs` | `bs` | CLI on the host: starts the container, forwards commands into it |
-| bench container | `docker-compose.bench.yml` | `colcon build`, then `governer.launch.py run_autonomy:=false` |
+| bench container | `compose.yaml`, profile `bench` (service `bluespark_bench`) | `colcon build`, then `governer.launch.py run_autonomy:=false` |
 | launch | `launch/governer.launch.py` | starts mavros, `rc_override_node` and (optionally) `timeline_recorder`, all at once |
 | `vehicle` | `vehicle.py`, `vehicle_cli.py` | short commands: status, ready, arm, disarm, mode, pwm, neutral, test |
 | `mission_runner` | `mission_runner.py` | runs ONE mission with logs + the safety stop |
@@ -75,7 +75,7 @@ Starts the stack against the real Pixhawk (USB).
 2. Creates the session folder `logs/<YYYY-MM-DD_HH-MM-SS>/`, writes `session_info.txt`
    (start time, host, mode, git commit/branch, list of uncommitted files) and stores the
    path in `logs/.current`.
-3. `docker compose -f docker-compose.bench.yml up -d` with `FCU_URL=""` (the launch's
+3. `docker compose --profile bench up -d` with `FCU_URL=""` (the launch's
    default, the Pixhawk on the Pi pins, `/dev/ttyAMA0`) and `BS_SESSION_DIR` = the session folder.
 4. Inside the container: `colcon build`, then
    `ros2 launch bluespark_bringup governer.launch.py run_autonomy:=false log_dir:=<session>`.
@@ -376,7 +376,7 @@ Keep the conventions:
 
 ## Relation to prod
 
-Prod (`docker-compose.prod.yml` -> `run_governer.sh`) does not use `bs`. It uses the
+Prod (`compose.yaml` profile `prod` -> `run_governer.sh`) does not use `bs`. It uses the
 same pieces: `governer.launch.py` with `run_autonomy:=true`, which starts the mission
 (`autonomy_executable`) together with the stack and ends the launch when the mission
 ends; `vehicle disarm` / `vehicle mode MANUAL` for cleanup; `timeline_recorder` for

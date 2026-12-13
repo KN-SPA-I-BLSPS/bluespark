@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Fast DDS profile for the BENCH stack (one Pi, every ROS node in bluespark_bench).
-  Loaded by docker-compose.bench.yml via FASTRTPS_DEFAULT_PROFILES_FILE.
+  Loaded by compose.yaml (service bluespark_bench) via FASTRTPS_DEFAULT_PROFILES_FILE.
 
   Why: by default every ROS process advertises the Pi's Wi-Fi IP once, at start.
   Underwater Wi-Fi drops, NetworkManager removes the wlan0 IP, and a process started

@@ -1,7 +1,12 @@
-# Overrides applied on top of ../docker-compose.dev.yml when the repo is opened
-# as a Dev Container. Keeps the editor container separate from a manually
-# started `docker compose -f docker-compose.dev.yml up bluespark_dev`, so the
-# two never fight over the fixed container_name.
+# Overrides applied on top of ../compose.yaml (service bluespark_dev, profile
+# dev) when the repo is opened as a Dev Container.
 services:
   bluespark_dev:
+    # Separate from a manually started `docker compose --profile dev up
+    # bluespark_dev`, so the two never fight over the fixed container_name.
     container_name: bluespark_devcontainer
+    # No profile here: editors run `docker compose -f ... config` WITHOUT
+    # --profile (Zed does), and compose leaves profiled services out of that,
+    # so the editor would not find bluespark_dev. !reset removes the `dev`
+    # profile for this combination of files only.
+    profiles: !reset []
