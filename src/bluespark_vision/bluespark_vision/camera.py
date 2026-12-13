@@ -116,7 +116,10 @@ class UniversalCamera:
         if self.rpi_cam:
             try:
                 frame = self.rpi_cam.capture_array()
-                frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+                # "XBGR8888" is a DRM name (little-endian), so in memory each
+                # pixel is [R, G, B, 255]. picamera2 itself maps XBGR8888 to
+                # "RGBX" (picamera2/request.py). OpenCV and YOLO want BGR.
+                frame = cv2.cvtColor(frame, cv2.COLOR_RGBA2BGR)
                 return True, frame
             except:
                 return False, None
