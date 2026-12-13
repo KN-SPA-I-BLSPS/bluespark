@@ -1,10 +1,8 @@
 # =============================================================================
-# Docker image for the Raspberry Pis: built here, published to GHCR
+# Docker image for the Raspberry Pis and the laptops: built here, published to GHCR
 #
 # Why: building the image on a Pi is slow and writes gigabytes to its SD card,
-# which wears the card out. So GitHub builds it once, on an ARM computer (the
-# same processor type as the Pis, so no emulation is needed), and the Pis only
-# download the result:
+# which wears the card out. So GitHub builds it once and everyone downloads it:
 #
 #   ghcr.io/kn-spa-i-blsps/bluespark:latest         the newest image from main (what the Pis use)
 #   ghcr.io/kn-spa-i-blsps/bluespark:<commit hash>  every image built on main (for rollback)
@@ -16,18 +14,26 @@
 # full is built on top of base and shares its layers. "Run workflow" can build
 # base only (faster, while vision is not used).
 #
+# Two processor types, under ONE tag: arm64 (the Pis) and amd64 (x86 laptops,
+# e.g. for ./bs sim). `docker pull` picks the right one by itself. Each is
+# built on a GitHub machine with that processor (no emulation, so fast), then
+# the `merge` job puts both under the tags:
+#
+#   build (arm64) ─┐  each pushes its images by digest only (no tag yet)
+#   build (amd64) ─┴─> merge: tags latest / <hash> / pr-<n> (+ -base) = both
+#
 # When it runs:
 #   - push to main that changes the recipe (Dockerfile, docker/: the Python
 #     packages) or this file         -> build, publish as `latest` + commit hash
 #   - pull request that changes them -> build, publish as `pr-<number>`. This
 #                                       shows before the merge that the recipe
-#                                       builds on ARM, and a Pi can try the
-#                                       image (IMAGE_TAG=pr-<number> in .env).
+#                                       builds, and a Pi or a laptop can try
+#                                       the image (IMAGE_TAG=pr-<number> in .env).
 #                                       Pull requests from forks only build.
 #   - "Run workflow" button in the Actions tab -> build; publish if run on main
 #
 # Code changes (src/) never need a new image: the code is not inside the image,
-# it is mounted into the container from the repo folder on the Pi.
+# it is mounted into the container from the repo folder.
 # =============================================================================
 name: Docker image
 
@@ -54,17 +60,27 @@ on:
 
 env:
   IMAGE: ghcr.io/kn-spa-i-blsps/bluespark
-  # Layer cache between runs (each run starts on an empty machine): a change
-  # to the Python packages then does not rebuild the apt layers. Kept as one
-  # more tag of the package; mode=max also keeps the intermediate layers.
-  CACHE: ghcr.io/kn-spa-i-blsps/bluespark:buildcache
+  # Publish from main, and from pull requests opened from this repository.
+  # Pull requests from forks get a read-only token, so they only build.
+  # Other branches (the "Run workflow" button) also only build.
+  PUBLISH: ${{ github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository }}
+  # On push / pull request inputs.full is empty, so full is built.
+  BUILD_FULL: ${{ inputs.full != false }}
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # One machine per processor type. Builds base, then full on top of it.
   build:
-    # A fresh machine hosted by GitHub, with an ARM (arm64) processor like the
-    # Pis. Free for public repositories. It starts empty and is deleted after
-    # the job, so nothing carries over from one run to the next.
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      matrix:
+        include:
+          # Fresh machines hosted by GitHub, free for public repositories. They
+          # start empty and are deleted after the job.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
 
     # What this job's GITHUB_TOKEN may do. GitHub creates that token for every
     # run and revokes it when the run ends, so no password is stored anywhere.
@@ -74,10 +90,11 @@ jobs:
       packages: write # publish the image to GHCR
 
     env:
-      # Publish from main, and from pull requests opened from this repository.
-      # Pull requests from forks get a read-only token, so they only build.
-      # Other branches (the "Run workflow" button) also only build.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository }}
+      # Layer cache between runs (each run starts on an empty machine): a change
+      # to the Python packages then does not rebuild the apt layers. One more
+      # tag of the package per processor type; mode=max also keeps the
+      # intermediate layers.
+      CACHE: ghcr.io/kn-spa-i-blsps/bluespark:buildcache-${{ matrix.arch }}
 
     steps:
       # The machine starts empty: copy the repository (with the Dockerfile) onto it.
@@ -96,13 +113,104 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      # Pick the image's tags (name labels) for this run:
+      # Only the labels here (they show the package as part of this repository
+      # and let update_docker.sh find old BlueSpark images); the tags are set
+      # by the merge job.
+      - name: Image labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+
+      # Published by digest only (push-by-digest): the image exists in GHCR but
+      # has no tag yet, so a half-finished run never changes `latest`.
+      # Publish one plain image, without extra attestation entries, so the
+      # Packages page and `docker save` (offline copy, see RASPBERRY_PI.md)
+      # stay simple.
+      - name: Build base (and publish it by digest)
+        id: base
+        uses: docker/build-push-action@v7
+        with:
+          context: . # build from the files checked out above
+          target: base
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
+          cache-from: type=registry,ref=${{ env.CACHE }}
+          # Only runs that publish may write the cache.
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0},mode=max', env.CACHE) || '' }}
+          provenance: false
+
+      # Same builder, right after base: reuses all of base's layers and only
+      # adds vision.
+      - name: Build full (and publish it by digest)
+        id: full
+        if: env.BUILD_FULL == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: full
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
+          cache-from: type=registry,ref=${{ env.CACHE }}
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0},mode=max', env.CACHE) || '' }}
+          provenance: false
+
+      # Hand the digests to the merge job: one empty file per image, named by
+      # its digest, in a folder per variant.
+      - name: Save the digests
+        if: env.PUBLISH == 'true'
+        run: |
+          mkdir -p digests/base digests/full
+          touch "digests/base/${BASE#sha256:}"
+          if [ -n "$FULL" ]; then touch "digests/full/${FULL#sha256:}"; fi
+        env:
+          BASE: ${{ steps.base.outputs.digest }}
+          FULL: ${{ steps.full.outputs.digest }}
+
+      - name: Upload the digests
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.arch }}
+          path: digests/
+          if-no-files-found: error
+          retention-days: 1
+
+  # ---------------------------------------------------------------------------
+  # Put the arm64 and amd64 images under the same tags.
+  merge:
+    needs: build
+    if: needs.build.result == 'success' && (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+
+    steps:
+      - name: Download the digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: digests-*
+          merge-multiple: true # digests/base/* and digests/full/* from both machines
+          path: digests
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # The tags (name labels) for this run:
       #   main         -> `latest` and the full commit hash
       #   pull request -> `pr-<number>`, so a test image never replaces `latest`
       # base gets the same tags with "-base" at the end.
-      # It also produces labels that show the package as part of this repository.
       - name: Choose the image tags (full)
-        id: meta
+        id: meta_full
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
@@ -122,33 +230,31 @@ jobs:
             type=sha,format=long,prefix=,enable={{is_default_branch}}
             type=ref,event=pr
 
-      - name: Build base (and publish it)
-        uses: docker/build-push-action@v7
-        with:
-          context: . # build from the files checked out above
-          target: base
-          push: ${{ env.PUBLISH == 'true' }}
-          tags: ${{ steps.meta_base.outputs.tags }}
-          labels: ${{ steps.meta_base.outputs.labels }}
-          cache-from: type=registry,ref=${{ env.CACHE }}
-          # Only runs that publish may write the cache.
-          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0},mode=max', env.CACHE) || '' }}
-          # Publish one plain image, without extra attestation entries, so the
-          # Packages page and `docker save` (offline copy, see README) stay simple.
-          provenance: false
+      # One multi-platform tag = a list pointing at the arm64 and the amd64 image.
+      - name: Tag base (arm64 + amd64)
+        working-directory: digests/base
+        run: |
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$META") \
+            $(printf "$IMAGE@sha256:%s " *)
+        env:
+          META: ${{ steps.meta_base.outputs.json }}
 
-      # Same builder, right after base: reuses all of base's layers and only
-      # adds vision. Skipped when "Run workflow" was started with full off
-      # (on push / pull request inputs.full is empty, so full is built).
-      - name: Build full (and publish it)
-        if: inputs.full != false
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: full
-          push: ${{ env.PUBLISH == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=registry,ref=${{ env.CACHE }}
-          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0},mode=max', env.CACHE) || '' }}
-          provenance: false
+      - name: Tag full (arm64 + amd64)
+        if: env.BUILD_FULL == 'true'
+        working-directory: digests/full
+        run: |
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$META") \
+            $(printf "$IMAGE@sha256:%s " *)
+        env:
+          META: ${{ steps.meta_full.outputs.json }}
+
+      - name: Show what was published
+        run: |
+          for tag in $(jq -r '.tags[]' <<< "$BASE_META") $(jq -r '.tags[]' <<< "$FULL_META"); do
+            docker buildx imagetools inspect "$tag" 2>/dev/null | grep -E '^Name:|Platform:' || true
+          done
+        env:
+          BASE_META: ${{ steps.meta_base.outputs.json }}
+          FULL_META: ${{ env.BUILD_FULL == 'true' && steps.meta_full.outputs.json || '{"tags":[]}' }}

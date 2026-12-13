@@ -149,6 +149,9 @@ SITL (the Pixhawk firmware compiled for Linux) drives the BlueROV2 in Gazebo.
 Runs on a laptop; nothing is plugged in. Everything below the start works the
 same: `./bs test`, `./bs mission <name>`, `./bs pwm ...`, `./bs logs`, `./bs stop`.
 
+0. Once (and for a newer image): `./update_docker.sh` here. It downloads the
+   image for the laptop's processor (x86); `IMAGE_TAG=latest-base` in `.env`
+   is enough for the simulation and smaller.
 1. Start the simulation by hand, in the `bs_sim` container (repo
    `bluespark-simulation`, `./start_docker.sh`; see its README):
    - terminal 1: `bash scripts/run_gazebo.sh`

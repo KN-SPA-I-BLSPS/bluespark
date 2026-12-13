@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # =============================================================================
-# update_docker.sh: download the newest BlueSpark Docker image to this Pi
+# update_docker.sh: download the newest BlueSpark Docker image to this Pi (or laptop)
 #
 # The image is NOT built on the Pi. GitHub builds it (.github/workflows/
 # docker-image.yml) and publishes it as ghcr.io/kn-spa-i-blsps/bluespark.
-# This script only downloads it (about 4 GB the first time, later only what
-# changed) and deletes old BlueSpark images. It starts and stops nothing:
+# This script only downloads it (a few GB the first time, later only what
+# changed) and deletes old BlueSpark images. The image exists for ARM (Pis)
+# and x86 (laptops, e.g. for ./bs sim); Docker picks the right one. It starts and stops nothing:
 # a running container keeps its image until it is restarted.
 #
 # It is separate from start_docker.sh on purpose, so a download only happens
 # when you ask for it (not over a phone hotspot, not before every start).
 #
-# Usage, on the Pi (works from any folder), for prod and bench alike:
+# Usage, on a Pi or a laptop (works from any folder), for prod and bench alike:
 #   ./update_docker.sh
 #
 # IMAGE_TAG in .env picks another image than `latest` (see env.example).

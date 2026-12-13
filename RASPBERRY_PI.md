@@ -181,7 +181,9 @@ docker pull --platform linux/arm64 ghcr.io/kn-spa-i-blsps/bluespark:latest
 docker save ghcr.io/kn-spa-i-blsps/bluespark:latest | ssh <user>@<pi-address> docker load
 ```
 
-Then run `./start_docker.sh` on the Pi.
+Then run `./start_docker.sh` on the Pi. (`latest-base` instead of `latest` works the same.)
+
+If the laptop also runs the image itself (`./bs sim`), the `--platform linux/arm64` download replaces its own copy with the Pi version, which does not run on the laptop. Afterwards run `./update_docker.sh` on the laptop to get its version back.
 
 ## Using a specific image
 
@@ -232,13 +234,13 @@ Docker refuses to delete an image that a container still uses, so this cannot br
 Building the image on a Pi is slow, and it writes gigabytes to the SD card, which wears the card out. So GitHub builds it instead:
 
 1. A change to `Dockerfile` or `docker/` (Python packages, see below) is merged into `main`.
-2. GitHub Actions ([`.github/workflows/docker-image.yml`](.github/workflows/docker-image.yml)) builds the image on an ARM computer, the same processor type as the Pis.
+2. GitHub Actions ([`.github/workflows/docker-image.yml`](.github/workflows/docker-image.yml)) builds the image twice, each on a computer with that processor (no emulation): for ARM (arm64, the Pis) and for x86 (amd64, laptops). Both are published under the same tags, and `docker pull` picks the right one by itself.
 3. It builds two variants of the image (stages of the same `Dockerfile`): **full** (everything, all roles) and **base** (without vision: no YOLO / torch). full is built on top of base, so they share most of their data. It publishes them to the organisation's Packages as `ghcr.io/kn-spa-i-blsps/bluespark`: full as `latest` and the hash of the commit, base as `latest-base` and `<hash>-base`. "Run workflow" in the Actions tab can build base only, which is faster.
 4. The Pis download it when someone runs `./update_docker.sh`: `compose.yaml` (profiles `prod` and `bench`) uses this image instead of building one.
 
-Pull requests that change the `Dockerfile` or `docker/` also build the images and publish them as test images, `pr-<number>` and `pr-<number>-base`. A recipe that does not build on ARM shows up as a failed check before the merge. The test image can be tried on a Pi before the merge (see [Using a specific image](#using-a-specific-image)). A test image never replaces `latest`.
+Pull requests that change the `Dockerfile` or `docker/` also build the images and publish them as test images, `pr-<number>` and `pr-<number>-base`. A recipe that does not build (on ARM or x86) shows up as a failed check before the merge. The test image can be tried on a Pi before the merge (see [Using a specific image](#using-a-specific-image)). A test image never replaces `latest`.
 
-On a laptop, use the `dev` profile (`docker compose --profile dev run --rm bluespark_dev`, or the Dev Container). It builds the image locally, because the published image only runs on ARM and laptops have x86 processors. `DEV_TARGET=base` builds it without vision, faster.
+On a laptop (x86) the scripts work the same as on a Pi: `./update_docker.sh` downloads the x86 version of the image, then `./bs sim` (see [BENCH.md](BENCH.md#simulation-bs-sim)). For the simulation `IMAGE_TAG=latest-base` in `.env` is enough and smaller. Editing the `Dockerfile` itself? Build it locally with the `dev` profile (`docker compose --profile dev run --rm bluespark_dev`, also used by the Dev Container); `DEV_TARGET=base` builds it without vision, faster.
 
 ### Versions and Python packages
 

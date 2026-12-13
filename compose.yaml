@@ -19,8 +19,9 @@
 # prod and bench drive the same Pixhawk and thrusters: never both at once on one
 # Pi. Compose does not prevent it; ./start_docker.sh and ./bs check it.
 #
-# Image (prod, bench): prebuilt by GitHub (.github/workflows/docker-image.yml),
-# downloaded by ./update_docker.sh, never built on a Pi. IMAGE_TAG in .env picks it:
+# Image (prod, bench): prebuilt by GitHub (.github/workflows/docker-image.yml)
+# for ARM (Pis) and x86 (laptops), downloaded by ./update_docker.sh, never built
+# on a Pi. IMAGE_TAG in .env picks it:
 #   latest (default)  full: every role, with vision (YOLO)
 #   latest-base       base: no vision, smaller and faster to download; enough
 #                     for the governer, bench and sim (NOT for camera roles)
@@ -132,8 +133,10 @@ services:
     restart: "no"
 
   # ---------------------------------------------------------------------------
-  # Laptop: the image is built here from the Dockerfile (amd64; the published
-  # one is arm64 only). DEV_TARGET=base builds it without vision (faster).
+  # Laptop: the image is built here from the Dockerfile, so changes to the
+  # Dockerfile can be tried before CI publishes them. (Only running things,
+  # e.g. ./bs sim? The published image works on laptops too: ./update_docker.sh.)
+  # DEV_TARGET=base builds it without vision (faster).
   #   docker compose --profile dev build
   #   docker compose --profile dev run --rm bluespark_dev   # builds the workspace, then a shell
   # The Dev Container (.devcontainer/) uses this service too.
