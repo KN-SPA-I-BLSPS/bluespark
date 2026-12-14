@@ -43,12 +43,12 @@ except ImportError:
 # "vectored" frame layout. If a different thruster spins than the one
 # printed, fix the names here (or the wiring).
 MOTOR_NAMES = {
-    1: "front right",
-    2: "front left",
+    1: "dead",
+    2: "back left",
     3: "back right",
-    4: "back left",
-    5: "vertical left",
-    6: "vertical right",
+    4: "vertical left",
+    5: "vertical right",
+    6: "dead",
 }
 
 MANUAL = 19  # ArduSub custom mode number
