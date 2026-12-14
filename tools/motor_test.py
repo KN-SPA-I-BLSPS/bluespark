@@ -52,6 +52,8 @@ MOTOR_NAMES = {
 }
 
 MANUAL = 19  # ArduSub custom mode number
+FRAMES = {0: "BlueROV1", 1: "Vectored", 2: "Vectored 6DOF", 3: "Vectored 6DOF 90",
+          4: "SimpleROV-3", 5: "SimpleROV-4", 6: "SimpleROV-5", 7: "Custom"}  # FRAME_CONFIG
 NEUTRAL = 1500
 PWM_MIN, PWM_MAX = 1100, 1900
 COMMAND_PERIOD = 0.1  # motor test command every 0.1 s (ArduSub needs >= 2 Hz)
@@ -68,6 +70,9 @@ class Sub:
         self.armed = False
         self.mode = None
         self.rejected = None  # last MAV_RESULT of a rejected motor test
+        self.accepted = 0     # accepted motor test commands
+        self.params = {}
+        self.last_text = None
         self.outputs = None   # last SERVO_OUTPUT_RAW (what the Pixhawk really outputs)
         self.next_gcs = 0.0
 
@@ -120,10 +125,16 @@ class Sub:
         elif kind == "SERVO_OUTPUT_RAW" and msg.port == 0:
             self.outputs = msg
         elif kind == "STATUSTEXT":
-            print(f"    Pixhawk: {msg.text}", flush=True)
-        elif kind == "COMMAND_ACK" and msg.command == M.MAV_CMD_DO_MOTOR_TEST \
-                and msg.result != M.MAV_RESULT_ACCEPTED:
-            self.rejected = msg.result
+            if msg.text != self.last_text:  # not the same line over and over
+                print(f"    Pixhawk: {msg.text}", flush=True)
+            self.last_text = msg.text
+        elif kind == "PARAM_VALUE":
+            self.params[msg.param_id] = msg.param_value
+        elif kind == "COMMAND_ACK" and msg.command == M.MAV_CMD_DO_MOTOR_TEST:
+            if msg.result == M.MAV_RESULT_ACCEPTED:
+                self.accepted += 1
+            else:
+                self.rejected = msg.result
 
     def command(self, command, *params):
         params = (list(params) + [0] * 7)[:7]
@@ -140,6 +151,28 @@ class Sub:
             return None
         return getattr(self.outputs, f"servo{motor}_raw", None)
 
+    def param(self, name, timeout=3.0):
+        self.link.mav.param_request_read_send(self.link.target_system, self.link.target_component,
+                                              name.encode(), -1)
+        self.pump(timeout, lambda: name in self.params)
+        return self.params.get(name)
+
+    def link_check(self, seconds=2.0):
+        """Listen for a while. Lost / broken messages mostly mean that a second
+        program (mavros of ./bs) reads the same serial port. Returns a warning or None."""
+        count0, loss0 = self.link.mav_count, self.link.mav_loss
+        errors0 = self.link.mav.total_receive_errors
+        self.pump(seconds)
+        count = self.link.mav_count - count0
+        loss = self.link.mav_loss - loss0
+        errors = self.link.mav.total_receive_errors - errors0
+        if count + loss == 0:
+            return "no messages from the Pixhawk at all"
+        if loss > 0.05 * (count + loss) or errors > 2:
+            return (f"the link loses messages ({loss} lost, {errors} broken, {count} OK in "
+                    f"{seconds:g} s). Is the stack running on the same port? Stop it: ./bs stop")
+        return None
+
     def set_manual(self):
         self.link.mav.set_mode_send(self.link.target_system,
                                     M.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, MANUAL)
@@ -154,32 +187,42 @@ class Sub:
                 return True
         return self.armed == armed
 
-    def start_test(self, motor):
-        """Start ArduSub's motor test with `motor` at 1500. Right after a
-        previous run ArduSub refuses it for 10 s: wait that out."""
-        end = time.monotonic() + 15.0
-        told = False
+    def start_test(self, motor, timeout=15.0):
+        """Start ArduSub's motor test with `motor` at 1500 and wait until the
+        Pixhawk ACCEPTS it (an answer can take a while on a 57600 link).
+        Right after a previous run ArduSub refuses it for 10 s: wait that out."""
+        self.accepted, self.rejected = 0, None
+        end = time.monotonic() + timeout
+        next_send, told = 0.0, False
         while time.monotonic() < end:
-            ok, _ = self.spin(motor, NEUTRAL, 0.3)
-            if ok or not self.armed:
-                return ok
-            if not told:
-                print("    The Pixhawk needs 10 s after the last motor test, waiting ...", flush=True)
+            if time.monotonic() >= next_send:
+                next_send = time.monotonic() + COMMAND_PERIOD
+                self._motor_command(motor, NEUTRAL)
+            self.pump(0.02)
+            if self.accepted:
+                return True
+            if self.rejected is not None and not told:
+                print(f"    The Pixhawk refuses the motor test, retrying for {timeout:g} s "
+                      "(right after a previous run it needs 10 s) ...", flush=True)
                 told = True
-            self.pump(1.0)  # ArduSub also ignores new attempts for 2 s after a failed one
+            if not self.armed:
+                return False
         return False
+
+    def _motor_command(self, motor, pwm):
+        self.command(M.MAV_CMD_DO_MOTOR_TEST, motor - 1, M.MOTOR_TEST_THROTTLE_PWM,
+                     pwm, 0, 0, M.MOTOR_TEST_ORDER_BOARD)
 
     def spin(self, motor, pwm, seconds):
         """Hold `motor` (1-based) at `pwm` for `seconds`. Returns (ok, text)."""
-        self.rejected = None
+        self.rejected, self.accepted = None, 0
         end = time.monotonic() + seconds
         next_send = 0.0
         seen = set()
         while time.monotonic() < end:
             if time.monotonic() >= next_send:
                 next_send = time.monotonic() + COMMAND_PERIOD
-                self.command(M.MAV_CMD_DO_MOTOR_TEST, motor - 1, M.MOTOR_TEST_THROTTLE_PWM,
-                             pwm, 0, 0, M.MOTOR_TEST_ORDER_BOARD)
+                self._motor_command(motor, pwm)
             self.pump(0.02)
             if self.output(motor) is not None:
                 seen.add(self.output(motor))
@@ -187,6 +230,8 @@ class Sub:
                 return False, f"rejected by the Pixhawk (MAV_RESULT {self.rejected})"
             if not self.armed:
                 return False, "the Pixhawk disarmed"
+        if not self.accepted:
+            return False, "no answer from the Pixhawk"
         if not seen:
             return True, f"{pwm} for {seconds:g} s (no SERVO_OUTPUT_RAW to confirm the output)"
         if pwm not in seen:
@@ -221,6 +266,12 @@ def main():
                  "and that the stack (mavros) is stopped.")
     print(f"Connected (system {sub.link.target_system}).", flush=True)
     sub.request_outputs()
+    problem = sub.link_check()
+    if problem:
+        print(f"WARNING: {problem}", flush=True)
+    frame = sub.param("FRAME_CONFIG")
+    print(f"Frame: {FRAMES.get(int(frame), frame) if frame is not None else 'unknown (no answer)'} "
+          f"(FRAME_CONFIG {frame if frame is None else int(frame)})", flush=True)
 
     results = []
     try:
@@ -231,7 +282,9 @@ def main():
             sys.exit("Could not arm (see the Pixhawk messages above).")
         print("Armed.", flush=True)
         if not sub.start_test(motors[0]):
-            sys.exit("The Pixhawk does not accept the motor test (see its messages above).")
+            sys.exit("The Pixhawk does not accept the motor test (see its messages above). "
+                     "No message from it? Then motor 1 is not a motor in this frame, or the "
+                     "link loses messages (stack running? ./bs stop).")
 
         for i, motor in enumerate(motors):
             name = MOTOR_NAMES[motor]
@@ -239,7 +292,7 @@ def main():
                   f"({args.pwm} for {args.seconds:g} s)", flush=True)
             ok, text = sub.spin(motor, args.pwm, args.seconds)
             if text.startswith("rejected"):
-                text += " - this output is probably not a motor in the Pixhawk's frame"
+                text += " - this output is probably not a motor in the Pixhawk's frame (see Frame above)"
             print(f"    {'OK  ' if ok else 'FAIL'} {text}", flush=True)
             results.append((motor, name, ok))
             if not sub.armed:
