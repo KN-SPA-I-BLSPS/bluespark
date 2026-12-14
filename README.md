@@ -1,5 +1,7 @@
 # BlueSpark
 
+[Zelos na Raspberry Pi — przygotowanie, test offline i diagnostyka](ZELOS.md)
+
 BlueSpark is an AUV (autonomous underwater vehicle) project designed for a wide variety of technical tasks, from seafloor mapping and underwater infrastructure inspection, through environmental data collection, to rare metal prospecting, ultimately intended for multi-robot operation.
 
 This repository contains the code responsible for the robot's control and missions. For more information about the entire project, not just the code, check out the [project website](https://knspaiblsps.pl/project.html?id=bluespark).

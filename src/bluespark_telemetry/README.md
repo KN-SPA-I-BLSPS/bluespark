@@ -1,5 +1,7 @@
 # bluespark_telemetry
 
+[Raspberry Pi deployment and diagnostics (PL)](../../ZELOS.md)
+
 Tracing to [Zelos](https://docs.zeloscloud.io/latest/): live streaming to a Zelos agent and
 recording to `.trz` files.
 

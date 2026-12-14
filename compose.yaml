@@ -67,6 +67,9 @@ services:
       # Not `:?`: compose reads the whole file for every profile, and the bench
       # must work on a Pi without a role. Checked below and in ./start_docker.sh.
       WHICH_RPI: ${WHICH_RPI:-}
+      ZELOS_ENABLED: ${ZELOS_ENABLED:-0}
+      ZELOS_AGENT_URL: ${ZELOS_AGENT_URL:-grpc://127.0.0.1:2300}
+      ZELOS_TRACE_DIR: /workspace/traces
     command: >
       bash -c '
         source /opt/ros/jazzy/setup.bash &&

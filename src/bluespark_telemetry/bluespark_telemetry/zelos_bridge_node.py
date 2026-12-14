@@ -12,10 +12,14 @@ Subscriptions use best-effort QoS, which matches reliable and best-effort
 publishers. Timestamps are the receive time.
 """
 
+from functools import partial
+import json
 import math
+from pathlib import Path
+import time
 
 from geometry_msgs.msg import PoseStamped
-from mavros_msgs.msg import OverrideRCIn, RCOut, State, VfrHud
+from mavros_msgs.msg import ESCInfo, ESCStatus, ESCTelemetry, OverrideRCIn, RCOut, State, VfrHud
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -24,6 +28,7 @@ from sensor_msgs.msg import BatteryState, FluidPressure, Imu
 
 from bluespark_telemetry import tracing
 from bluespark_telemetry.tracing import Field
+from bluespark_telemetry.diagnostics import Host, HOST_FIELDS, Streams
 
 SOURCE = "vehicle"
 
@@ -116,20 +121,52 @@ class ZelosBridgeNode(Node):
         super().__init__("zelos_bridge_node")
         trace = tracing.get()
         self._subs = []
+        if not trace.enabled:
+            self.get_logger().warning("Zelos tracing is off; the bridge logs nothing")
+            return
+        self.streams = Streams(trace, [row[2] for row in TOPICS], RC_OUT_CHANNELS)
+        self.directory = Path(trace.trace_path).parent if trace.trace_path else None
+        self.host = Host(self.directory or "/")
+        self.heartbeat = trace.event("rpi", "health", HOST_FIELDS)
+        self.latest = {}
+        for topic, msg_type, group in [
+            ("/mavros/esc_telemetry/telemetry", ESCTelemetry, "esc_telemetry"),
+            ("/mavros/esc_status/status", ESCStatus, "esc_status"),
+            ("/mavros/esc_status/info", ESCInfo, "esc_info"),
+        ]:
+            self._subs.append(self.create_subscription(
+                msg_type, topic, partial(self.streams.motors, group), qos_profile_sensor_data
+            ))
         for topic, msg_type, event_name, fields in TOPICS:
             event = trace.event(SOURCE, event_name, [field for field, _ in fields])
             self._subs.append(
                 self.create_subscription(
-                    msg_type, topic, self._callback(topic, event, fields), qos_profile_sensor_data
+                    msg_type, topic, self._callback(event_name, event, fields), qos_profile_sensor_data
                 )
             )
 
-        if trace.enabled:
-            self.get_logger().info(
-                f"Bridging {len(TOPICS)} topics to Zelos source '{SOURCE}'"
-            )
-        else:
-            self.get_logger().warning("Zelos tracing is off; the bridge logs nothing")
+        self.create_timer(1.0, self._tick)
+        self.get_logger().info(f"Bridging {len(self._subs)} topics to Zelos")
+
+    def _tick(self):
+        sample = self.host.sample()
+        self.heartbeat.log(**sample)
+        ages = self.streams.report()
+        if self.directory is None:
+            return
+        # A small independent log survives a missing agent or an unfinished .trz.
+        trace = tracing.get()
+        record = dict(time=time.time(), **sample, **self.latest,
+                      dropped=trace.dropped, sdk_errors=trace.sdk_errors,
+                      age={k: round(v, 2) for k, v in ages.items() if v >= 0})
+        path = self.directory / "heartbeat.jsonl"
+        try:
+            if path.exists() and path.stat().st_size >= 2 * 1024 * 1024:
+                path.replace(path.with_suffix(".jsonl.1"))
+            with path.open("a") as out:
+                out.write(json.dumps(record) + "\n")
+        except OSError as exc:
+            self.get_logger().warning(f"Heartbeat: {exc}", throttle_duration_sec=30.0)
 
     def _callback(self, topic, event, fields):
         def callback(msg):
@@ -140,6 +177,12 @@ class ZelosBridgeNode(Node):
                     f"Cannot convert {topic}: {exc!r}", throttle_duration_sec=10.0
                 )
                 return
+            self.streams.received(topic)
+            if topic == "state":
+                self.latest["connected"] = msg.connected
+                self.latest["armed"] = msg.armed
+            elif topic == "rc_out":
+                self.latest["pwm"] = [int(v) for v in msg.channels[:RC_OUT_CHANNELS]]
             event.log(**{name: v for name, v in values.items() if v is not None})
 
         return callback

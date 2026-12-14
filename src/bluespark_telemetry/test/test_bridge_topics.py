@@ -67,3 +67,35 @@ def test_euler_deg(rpy):
 
 def _fields(event):
     return next(fields for _t, _m, e, fields in bridge.TOPICS if e == event)
+
+
+def test_bridge_heartbeat(tmp_path, monkeypatch):
+    import json
+    from mavros_msgs.msg import ESCTelemetry, ESCTelemetryItem
+
+    pytest.importorskip("zelos_sdk")
+    monkeypatch.setenv("ZELOS_ENABLED", "1")
+    monkeypatch.setenv("ZELOS_AGENT_URL", "grpc://127.0.0.1:9")
+    monkeypatch.setenv("ZELOS_TRACE_DIR", str(tmp_path))
+    bridge.rclpy.init()
+    trace = bridge.tracing.setup_tracing("test_bridge")
+    node = None
+    try:
+        assert trace.enabled
+        node = bridge.ZelosBridgeNode()
+        item = ESCTelemetryItem(rpm=500)
+        item.header.stamp.sec = 1
+        node.streams.motors("esc_telemetry", ESCTelemetry(esc_telemetry=[item]))
+        node._callback("rc_out", trace.event("vehicle", "rc_out", []),
+                       _fields("rc_out"))(RCOut(channels=[1500, 1490]))
+        node._tick()
+        row = json.loads((tmp_path / "heartbeat.jsonl").read_text())
+        assert row["pwm"] == [1500, 1490]
+        assert "esc_telemetry_1" in row["age"]
+        assert "esc_telemetry_2" not in row["age"]
+    finally:
+        if node is not None:
+            node.destroy_node()
+        bridge.tracing._reset_for_tests()
+        bridge.rclpy.try_shutdown()
+    assert trace.sdk_errors == 0

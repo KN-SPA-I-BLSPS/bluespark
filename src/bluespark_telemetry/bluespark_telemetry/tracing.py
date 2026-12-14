@@ -146,7 +146,7 @@ class Tracing:
         # Open the recording before any event is registered, so it holds every schema.
         if trace_dir:
             os.makedirs(trace_dir, exist_ok=True)
-            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             path = os.path.join(trace_dir, f"{stamp}-{self._service}.trz")
             self._writer = self._sdk.TraceWriter(path)
             self._writer.open()
