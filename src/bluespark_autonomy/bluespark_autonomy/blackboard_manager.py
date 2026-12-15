@@ -15,7 +15,9 @@ class BlackboardManager:
     """
     Purpose:
         The primary memory (Blackboard) manager for the entire behavior tree.
-        This is the ONLY class permitted to have WRITE access for sensor data.
+        This is the ONLY class permitted to have WRITE access for sensor data
+        (one exception: ZeroDepth writes depth/surface_offset, the calibration,
+        and corrects depth/current_depth once when it sets it).
         It acts as a bridge between asynchronous ROS 2 callbacks and the synchronous
         py_trees execution, preventing race conditions.
 
@@ -65,13 +67,17 @@ class BlackboardManager:
 
         ### DepthBlackboard (Negative altitude: -10m = 10m underwater)
         self.depth_bb = py_trees.blackboard.Client(name="DepthManager", namespace="depth")
-        self.depth_bb.register_key(
-            key="current_depth",
-            access=py_trees.common.Access.WRITE
-        )
-        # The Pixhawk's own depth (ArduSub: VFR_HUD altitude = depth from the
-        # external pressure sensor, zeroed when the Pixhawk boots, so boot it out
-        # of the water). The same depth its ALT_HOLD holds.
+        for key in ("current_depth", "raw_depth", "surface_offset"):
+            self.depth_bb.register_key(key=key, access=py_trees.common.Access.WRITE)
+        # The Pixhawk's depth, from VFR_HUD altitude. In ArduSub that is NOT
+        # plain depth but altitude above sea level: EKF origin altitude + depth.
+        # With an EKF origin set (GCS / companion / GPS) the surface reads e.g.
+        # -2.53 m instead of ~0 (the simulation has origin 0, so there it is fine).
+        #   raw_depth       VFR_HUD altitude as received
+        #   surface_offset  raw_depth at the surface, measured by the ZeroDepth
+        #                   behaviour at the start of a mission (0 until then)
+        #   current_depth   raw_depth - surface_offset: what behaviours use
+        self.depth_bb.surface_offset = 0.0
         self.depth_sub = self.node.create_subscription(
             VfrHud,
             '/mavros/vfr_hud',
@@ -106,7 +112,8 @@ class BlackboardManager:
 
 
     def _depth_callback(self, msg):
-        self.depth_bb.current_depth = msg.altitude
+        self.depth_bb.raw_depth = msg.altitude
+        self.depth_bb.current_depth = msg.altitude - self.depth_bb.surface_offset
 
     def _vision_callback(self, msg):
         detected_dict = {obj.label: obj for obj in msg.objects}

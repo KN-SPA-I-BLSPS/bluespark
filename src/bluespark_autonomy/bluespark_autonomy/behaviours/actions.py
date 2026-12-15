@@ -8,8 +8,8 @@ from math import hypot
 
 import py_trees
 
-from bluespark_autonomy.pid.axis_controller import AxisController
 from bluespark_autonomy.instrumentation import trace_rc_cmd
+from bluespark_autonomy.pid.axis_controller import AxisController
 from bluespark_interfaces.srv import SetRCOverride
 
 """
@@ -201,9 +201,8 @@ class ApproachGate(BaseRCBehaviour):
         SET_POSITION_TARGET_GLOBAL_INT with alt = depth (negative, metres),
         in mavros /mavros/setpoint_raw/global. Then the Pixhawk alone holds
         that depth and this PID may not be needed. Check it in the simulation.
-      * current_depth comes from BlackboardManager with a FIXED surface pressure
-        (101325 Pa, no calibration at start): a different real air pressure
-        gives a depth offset of tens of centimetres.
+      * current_depth is relative to the surface only after ZeroDepth ran
+        (VFR_HUD altitude has the EKF origin altitude in it, see ZeroDepth).
 """
 
 
@@ -240,6 +239,69 @@ class DepthControl(BaseRCBehaviour):
     def terminate(self, new_status):
         super().terminate(new_status)
         self.axis_controller.reset_all()
+
+
+class ZeroDepth(py_trees.behaviour.Behaviour):
+    """
+    Purpose:
+        Takes the depth reading at the surface as zero. ArduSub's VFR_HUD
+        altitude (our depth source) is altitude above sea level = EKF origin
+        altitude + depth, so with an EKF origin set the surface reads e.g.
+        -2.53 m. Averages depth/raw_depth for sample_sec and stores it as
+        depth/surface_offset; from then on BlackboardManager publishes
+        current_depth = raw_depth - surface_offset.
+        FAILURE if the vehicle is armed (it may already be underwater: the zero
+        would be wrong) or if there is no depth after no_depth_sec.
+
+    Usage:
+        FIRST in a mission, disarmed, with the vehicle out of the water or
+        floating at the surface (the same moment the simulation's zero is from).
+        Example:
+            ZeroDepth("Zero depth")
+    """
+
+    def __init__(self, name, sample_sec=1.0, no_depth_sec=5.0):
+        super().__init__(name=name)
+        self.depth_bb = self.attach_blackboard_client(name=self.name, namespace="depth")
+        self.depth_bb.register_key(key="raw_depth", access=py_trees.common.Access.READ)
+        self.depth_bb.register_key(key="surface_offset", access=py_trees.common.Access.WRITE)
+        self.depth_bb.register_key(key="current_depth", access=py_trees.common.Access.WRITE)
+        self.state_bb = self.attach_blackboard_client(name=self.name, namespace="state")
+        self.state_bb.register_key(key="is_armed", access=py_trees.common.Access.READ)
+        self.sample_sec = sample_sec
+        self.no_depth_sec = no_depth_sec
+        self.start_time = 0.0
+        self.first_sample_time = None
+        self.samples = []
+
+    def initialise(self):
+        self.start_time = time.monotonic()
+        self.first_sample_time = None
+        self.samples = []
+
+    def update(self):
+        if self.state_bb.exists("is_armed") and self.state_bb.is_armed:
+            self.feedback_message = "vehicle is armed: zero depth only at the surface, disarmed"
+            return py_trees.common.Status.FAILURE
+        now = time.monotonic()
+        if not self.depth_bb.exists("raw_depth"):
+            if now - self.start_time >= self.no_depth_sec:
+                self.feedback_message = (
+                    f"no depth after {self.no_depth_sec:g} s (nothing on /mavros/vfr_hud)")
+                return py_trees.common.Status.FAILURE
+            return py_trees.common.Status.RUNNING
+        if self.first_sample_time is None:
+            self.first_sample_time = now
+        self.samples.append(self.depth_bb.raw_depth)
+        if now - self.first_sample_time < self.sample_sec:
+            return py_trees.common.Status.RUNNING
+        offset = sum(self.samples) / len(self.samples)
+        self.depth_bb.surface_offset = offset
+        self.depth_bb.current_depth = self.depth_bb.raw_depth - offset
+        self.feedback_message = (
+            f"surface reads {offset:.2f} m -> now 0.00 m "
+            f"({len(self.samples)} samples, {min(self.samples):.2f}..{max(self.samples):.2f} m)")
+        return py_trees.common.Status.SUCCESS
 
 
 class ReachDepth(BaseRCBehaviour):

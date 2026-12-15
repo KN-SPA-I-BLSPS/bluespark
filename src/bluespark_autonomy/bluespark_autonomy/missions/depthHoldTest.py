@@ -28,7 +28,7 @@ from rclpy.signals import SignalHandlerOptions
 
 # Importy zachowań
 from bluespark_autonomy.behaviours.control import SetFlightMode, ArmRobot
-from bluespark_autonomy.behaviours.actions import DepthControl
+from bluespark_autonomy.behaviours.actions import DepthControl, ZeroDepth
 
 # Import Blackboard Managera
 from bluespark_autonomy.blackboard_manager import BlackboardManager
@@ -44,6 +44,8 @@ def create_mission_tree(target_depth, skip_fcu=False):
     mission = Sequence(name="Blue Spark Depth Hold Test", memory=True)
 
     if not skip_fcu:
+        # Surface = 0 m (see ZeroDepth); needs /mavros/vfr_hud, so FCU only.
+        mission.add_child(ZeroDepth(name="Zero depth"))
         mission.add_child(SetFlightMode(name="Set ALT_HOLD Mode", mode="ALT_HOLD"))
         mission.add_child(ArmRobot(name="Arm Thrusters", arm=True))
 

@@ -2,8 +2,11 @@
 common.py — building blocks shared by the test missions.
 
 Every test mission (start() ... surface_and_finish()):
-  0. optionally waits start_delay_sec DISARMED (./bs detach: unplug the laptop,
-     put the vehicle in the water),
+  0. takes the depth at the surface as zero (ZeroDepth: ArduSub's depth is
+     altitude above sea level, e.g. -2.53 m at the surface with an EKF origin
+     set), so start the mission with the vehicle out of the water or floating,
+     disarmed. Then optionally waits start_delay_sec DISARMED (./bs detach:
+     unplug the laptop, put the vehicle in the water),
   1. sets the Pixhawk's own depth hold: mode ALT_HOLD, and CONFIRMS it
      (fails if the Pixhawk does not switch, e.g. no depth sensor),
   2. arms (ArmRobot fails if the Pixhawk refuses, e.g. a pre-arm check),
@@ -26,7 +29,7 @@ if it goes the wrong way, use the other side of 1500 (e.g. 1400 instead of 1600)
 from py_trees.timers import Timer
 from rcl_interfaces.msg import ParameterDescriptor
 
-from bluespark_autonomy.behaviours.actions import ReachDepth
+from bluespark_autonomy.behaviours.actions import ReachDepth, ZeroDepth
 from bluespark_autonomy.behaviours.control import ArmRobot, SetFlightMode, WaitForMode
 from bluespark_autonomy.behaviours.hardcoded_actions import MoveRC
 
@@ -73,13 +76,18 @@ def start_in_althold(mission):
 
 
 def start(mission, p):
-    """Start delay (disarmed), ALT_HOLD + arm, go to target_depth; p: params() of START_DEFAULTS."""
+    """Zero depth, start delay (disarmed), ALT_HOLD + arm, go to target_depth.
+
+    p: params() of START_DEFAULTS.
+    """
     for key in ("target_depth", "surface_depth"):
         if p[key] >= 0:
             raise ValueError(f"{key}:={p[key]} must be negative (below the surface)")
     if p["surface_depth"] <= p["target_depth"]:
         raise ValueError(f"surface_depth:={p['surface_depth']} must be shallower than "
                          f"target_depth:={p['target_depth']}")
+    # Before the start delay: at that moment the vehicle is surely at the surface.
+    mission.add_child(ZeroDepth(name="Zero depth"))
     if p["start_delay_sec"] > 0:
         mission.add_child(
             Timer(name=f"Start delay {p['start_delay_sec']:g} s, DISARMED",
