@@ -4,7 +4,7 @@ vehicle — manual control of the running governer stack, one short command each
     ros2 run bluespark_bringup vehicle status
     ros2 run bluespark_bringup vehicle ready --timeout 60   # wait until the stack is usable
     ros2 run bluespark_bringup vehicle arm
-    ros2 run bluespark_bringup vehicle disarm          # disarm + thrusters to 1500
+    ros2 run bluespark_bringup vehicle disarm          # disarm + thrusters to 1500 + mode MANUAL
     ros2 run bluespark_bringup vehicle mode MANUAL
     ros2 run bluespark_bringup vehicle pwm surge 1600
     ros2 run bluespark_bringup vehicle neutral         # all thrusters to 1500
@@ -157,11 +157,11 @@ def cmd_test(v, args):
 
 
 def finish(v, timeline, steps):
-    """Always: disarm + neutral, then the summary."""
+    """Always: disarm + neutral + MANUAL, then the summary."""
     ok_stop = all(ok for ok, _ in v.safe_stop())
     passed = sum(1 for _, ok, _ in steps if ok)
     failed = [name for name, ok, _ in steps if not ok]
-    print(f"{'':3} {'Disarm + thrusters 1500':<28} {'OK ' if ok_stop else 'FAIL'}", flush=True)
+    print(f"{'':3} {'Disarm + 1500 + MANUAL':<28} {'OK ' if ok_stop else 'FAIL'}", flush=True)
     total_ok = not failed and ok_stop
     summary = f"{passed}/{len(steps)} OK" + (f", FAILED: {', '.join(failed)}" if failed else "")
     print(f"\nResult: {'ALL OK' if total_ok else 'PROBLEMS'}  ({summary})", flush=True)
@@ -178,7 +178,7 @@ def main(argv=None):
     p = sub.add_parser("ready", help="wait until mavros, the FCU link and the control services are up")
     p.add_argument("--timeout", type=float, default=60.0, help="seconds for all steps (default 60)")
     sub.add_parser("arm", help="arm (answer from the Pixhawk)")
-    sub.add_parser("disarm", help="disarm + all thrusters to 1500")
+    sub.add_parser("disarm", help="disarm + all thrusters to 1500 + mode MANUAL")
     p = sub.add_parser("mode", help="set flight mode, e.g. MANUAL, STABILIZE, ALT_HOLD")
     p.add_argument("mode")
     p = sub.add_parser("pwm", help=f"set one axis: {', '.join(AXES)}; {PWM_MIN}-{PWM_MAX}, 1500 = stop")

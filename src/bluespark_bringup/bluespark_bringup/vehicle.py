@@ -127,10 +127,7 @@ class Vehicle:
 
     def set_pwm(self, values, timeout=3.0):
         """values: {axis: pwm}. Returns (ok, text)."""
-        calls = {
-            axis: (self.axes[axis], SetRCOverride.Request(pwm_value=int(pwm)))
-            for axis, pwm in values.items()
-        }
+        calls = {axis: (self.axes[axis], SetRCOverride.Request(pwm_value=int(pwm))) for axis, pwm in values.items()}
         results = self._call_all(calls, timeout)
         failed = {
             axis: (r if isinstance(r, str) else "rejected")
@@ -146,9 +143,9 @@ class Vehicle:
         return ok, ("thrusters neutral (1500)" if ok else "thrusters NOT set to neutral")
 
     def safe_stop(self):
-        """Disarm first (stops the thrusters immediately), then neutral PWM so
-        a later arm does not jump. Returns [(ok, text), ...]."""
-        return [self.set_armed(False), self.neutral()]
+        """Disarm first (stops the thrusters immediately), then neutral PWM, then
+        mode MANUAL. Returns [(ok, text), ...]."""
+        return [self.set_armed(False), self.neutral(), self.set_mode("MANUAL")]
 
     def wait_ready(self, timeout):
         """Wait until the stack is usable, all steps within `timeout` s.

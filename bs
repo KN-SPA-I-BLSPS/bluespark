@@ -7,7 +7,7 @@
 #                              Gazebo, repo bluespark-simulation) instead of the Pixhawk
 #   ./bs mission <name>        run a mission with full logs; Ctrl+C = stop it safely
 #   ./bs stop                  disarm and stop everything
-#   ./bs disarm                EMERGENCY: disarm + all thrusters 1500
+#   ./bs disarm                EMERGENCY: disarm + all thrusters 1500 + mode MANUAL
 #   ./bs status                Pixhawk / armed / mode / thrusters / nodes
 #   ./bs test                  check the whole chain step by step (thrusters spin)
 #
@@ -377,7 +377,7 @@ ${BOLD}Main${RESET}
   ./bs detach <name>         the same in the background: keeps running after the
                              laptop is unplugged (e.g. ./bs detach forwardTurnBack)
   ./bs stop                  disarm and stop everything
-  ./bs disarm                EMERGENCY: disarm + all thrusters 1500
+  ./bs disarm                EMERGENCY: disarm + all thrusters 1500 + mode MANUAL
   ./bs status                Pixhawk / armed / mode / thrusters / nodes + last events
   ./bs test                  whole chain step by step: nodes, Pixhawk, MANUAL, arm,
                              each thruster axis 1600 for 2 s, ALT_HOLD, disarm (THRUSTERS SPIN)

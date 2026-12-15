@@ -109,3 +109,4 @@ def pause(name, seconds):
 def finish(mission, settle_sec=1.0):
     mission.add_child(pause("Stop", settle_sec))
     mission.add_child(ArmRobot(name="Disarm", arm=False))
+    mission.add_child(SetFlightMode(name="Back to MANUAL", mode="MANUAL"))
