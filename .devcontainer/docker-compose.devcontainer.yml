@@ -10,3 +10,8 @@ services:
     # so the editor would not find bluespark_dev. !reset removes the `dev`
     # profile for this combination of files only.
     profiles: !reset []
+    # Only keep the container alive; postCreateCommand builds the workspace.
+    # (devcontainer.json has overrideCommand for this, but not every editor
+    # applies it: Zed runs the service's `command`, which builds with `&&` and
+    # so stops the whole container when `colcon build` fails.)
+    command: ["sleep", "infinity"]
