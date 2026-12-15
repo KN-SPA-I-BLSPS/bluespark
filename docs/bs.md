@@ -51,12 +51,32 @@ logic is Python in `src/bluespark_bringup/`:
 
 How a command travels:
 
-```
-your shell ── ./bs <cmd> ──> docker exec bluespark_bench ──> vehicle / mission_runner (ROS 2 node)
-                                                                 │
-                                                  /mavros/cmd/arming, /mavros/set_mode   -> mavros -> Pixhawk
-                                                  /control/set_<axis>                    -> rc_override_node
-                                                                                            -> /mavros/rc/override
+```mermaid
+flowchart TD
+    U["./bs cmd" RUN INSIDE TMUX] --> BS["bs (bash)"]
+
+    BS -->|"start / sim"| S1["create logs/DATE/ + session_info.txt"]
+    S1 --> S2["docker compose --profile bench up"]
+    S2 --> C
+
+    subgraph C["container bluespark_bench"]
+        B["colcon build"] --> L["governer.launch.py"]
+        L --> MV["mavros"]
+        L --> RC["rc_override_node"]
+        L --> TL["timeline_recorder → timeline.log"]
+    end
+
+    BS -->|"status / arm / mode / pwm / disarm"| V["docker exec → vehicle (Python)"]
+    BS -->|"mission name"| MR["docker exec → mission_runner (Python)"]
+    BS -->|"stop"| ST["vehicle disarm, then docker compose down"]
+
+    V --> MV
+    MR -->|"runs mission tree, then ALWAYS: disarm + thrusters 1500 + mode MANUAL"| RC
+    MR --> MV
+    RC -->|"/mavros/rc/override"| MV
+    MV -->|"MAVLink on /dev/ttyAMA0"| PX["Pixhawk (ArduSub)"]
+    MV -->|"/mavros/state confirms it"| V
+    
 ```
 
 ---
