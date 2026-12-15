@@ -21,9 +21,10 @@ import signal
 import time
 
 import rclpy
-from mavros_msgs.msg import OverrideRCIn
+from mavros_msgs.msg import OverrideRCIn, State
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 from bluespark_interfaces.srv import SetRCOverride
 
@@ -40,6 +41,16 @@ class RCOverrideNode(Node):
         self.rc_pub = self.create_publisher(OverrideRCIn, "/mavros/rc/override", 10)
 
         self.timer = self.create_timer(0.1, self.publish_rc_state)
+
+        self.armed = None
+        state_qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        )
+        self.state_sub = self.create_subscription(
+            State, "/mavros/state", self.on_state, state_qos
+        )
 
         """
         NAMES OF THE SERVICES, PREPARED TO BE CALLED BY HIGHER-LEVEL DECISIONS SCRIPT
@@ -66,6 +77,13 @@ class RCOverrideNode(Node):
         # The node does not wait for mavros: it may start first, the overrides
         # simply reach nobody until mavros subscribes. Only log when that changes.
         self.mavros_listening = None
+
+    def on_state(self, msg):
+        was_armed = self.armed
+        self.armed = msg.armed
+        if was_armed and not msg.armed:
+            self.rc_channels[:6] = [1500] * 6
+            self.get_logger().info("Disarmed: all thrusters reset to 1500")
 
     def publish_rc_state(self):
         listening = self.rc_pub.get_subscription_count() > 0
