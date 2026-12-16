@@ -204,18 +204,23 @@ In ALT_HOLD the heave channel is a climb rate with a dead zone around 1500
 (THR_DZ): only the part beyond it moves the vehicle, so a little further from
 1500 is a lot faster. Does not move: `dive_pwm:=1400` / `surface_pwm:=1600`.
 
-**Depth = the Pixhawk's own** (`/mavros/vfr_hud`, `altitude`): from the external
-pressure sensor, the same depth its ALT_HOLD holds. Zero is set when the
-Pixhawk **boots, so boot it out of the water**. Check before a run, vehicle
-floating: about 0, and about -0.5 pushed down by hand:
+**Depth = the Bar30's pressure**, read by the mission itself (MAVLink
+`SCALED_PRESSURE2` from mavros' raw stream `/uas1/mavlink_source`), not
+`/mavros/vfr_hud`: ArduSub's VFR_HUD altitude has the EKF origin altitude in it
+(and is just 0 without an EKF origin). `/mavros/imu/static_pressure` is not it
+either: that is `SCALED_PRESSURE`, baro 0 = the Pixhawk's internal baro.
+Zero is set at the start of every mission (`Zero depth` step, ~1 s), so **start
+the mission with the vehicle out of the water or floating, disarmed**. The
+timeline then shows `surface reads ... m -> now 0.00 m`.
 
-```bash
-./bs shell
-ros2 topic echo /mavros/vfr_hud --field altitude
-```
+Check which baro is the Bar30 once, in QGroundControl (Analyze Tools ->
+MAVLink Inspector): `SCALED_PRESSURE2` `press_abs` should go up ~100 hPa per
+metre when the vehicle (or just the sensor) goes under water. If it is
+`SCALED_PRESSURE` or `SCALED_PRESSURE3` instead, pass it to the mission:
+`-p depth_pressure_msg:=SCALED_PRESSURE3`. Salt water: `-p water_density:=1025.0`.
 
 The mission logs `depth now ... m, target ... m` before each depth change. No
-depth at all for 5 s: the mission fails (`no depth ... /mavros/vfr_hud`).
+depth at all for 5 s: the mission fails (`no depth ... no Bar30 pressure`).
 
 `forwardTurnBack` is the reference for writing a new mission (`run_mission` +
 `missions/common.py`, see `docs/bs.md`). It switches to ALT_HOLD, checks that the

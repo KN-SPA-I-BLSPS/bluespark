@@ -202,7 +202,7 @@ class ApproachGate(BaseRCBehaviour):
         in mavros /mavros/setpoint_raw/global. Then the Pixhawk alone holds
         that depth and this PID may not be needed. Check it in the simulation.
       * current_depth is relative to the surface only after ZeroDepth ran
-        (VFR_HUD altitude has the EKF origin altitude in it, see ZeroDepth).
+        (before that it assumes standard air pressure, see ZeroDepth).
 """
 
 
@@ -244,10 +244,11 @@ class DepthControl(BaseRCBehaviour):
 class ZeroDepth(py_trees.behaviour.Behaviour):
     """
     Purpose:
-        Takes the depth reading at the surface as zero. ArduSub's VFR_HUD
-        altitude (our depth source) is altitude above sea level = EKF origin
-        altitude + depth, so with an EKF origin set the surface reads e.g.
-        -2.53 m. Averages depth/raw_depth for sample_sec and stores it as
+        Takes the depth reading at the surface as zero. raw_depth comes from
+        the Bar30's pressure minus a standard atmosphere (BlackboardManager),
+        so at the surface it is off by the weather (~10 cm per 10 hPa) and by
+        where the sensor sits. Averages depth/raw_depth for sample_sec and
+        stores it as
         depth/surface_offset; from then on BlackboardManager publishes
         current_depth = raw_depth - surface_offset.
         FAILURE if the vehicle is armed (it may already be underwater: the zero
@@ -287,7 +288,7 @@ class ZeroDepth(py_trees.behaviour.Behaviour):
         if not self.depth_bb.exists("raw_depth"):
             if now - self.start_time >= self.no_depth_sec:
                 self.feedback_message = (
-                    f"no depth after {self.no_depth_sec:g} s (nothing on /mavros/vfr_hud)")
+                    f"no depth after {self.no_depth_sec:g} s (no Bar30 pressure from the Pixhawk)")
                 return py_trees.common.Status.FAILURE
             return py_trees.common.Status.RUNNING
         if self.first_sample_time is None:
@@ -314,7 +315,7 @@ class ReachDepth(BaseRCBehaviour):
         rise_only=True (surfacing): only goes up, SUCCESS as soon as it is at
         target_depth or shallower.
         FAILURE if not there after timeout_sec, or no depth at all after
-        no_depth_sec (no /mavros/vfr_hud).
+        no_depth_sec (no Bar30 pressure from the Pixhawk).
 
         Not a PID (DepthControl): near the target a PID asks for less than the
         ALT_HOLD dead zone around 1500 (THR_DZ), so the vehicle would just stop
@@ -365,7 +366,7 @@ class ReachDepth(BaseRCBehaviour):
         if depth is None:
             if elapsed >= self.no_depth_sec:
                 self.feedback_message = (
-                    f"no depth after {self.no_depth_sec:g} s (nothing on /mavros/vfr_hud)")
+                    f"no depth after {self.no_depth_sec:g} s (no Bar30 pressure from the Pixhawk)")
                 return py_trees.common.Status.FAILURE
             return py_trees.common.Status.RUNNING
         if elapsed >= self.timeout_sec:

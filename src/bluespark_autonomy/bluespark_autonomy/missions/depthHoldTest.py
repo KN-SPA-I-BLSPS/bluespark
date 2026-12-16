@@ -44,7 +44,7 @@ def create_mission_tree(target_depth, skip_fcu=False):
     mission = Sequence(name="Blue Spark Depth Hold Test", memory=True)
 
     if not skip_fcu:
-        # Surface = 0 m (see ZeroDepth); needs /mavros/vfr_hud, so FCU only.
+        # Surface = 0 m (see ZeroDepth); needs the Pixhawk's Bar30, so FCU only.
         mission.add_child(ZeroDepth(name="Zero depth"))
         mission.add_child(SetFlightMode(name="Set ALT_HOLD Mode", mode="ALT_HOLD"))
         mission.add_child(ArmRobot(name="Arm Thrusters", arm=True))

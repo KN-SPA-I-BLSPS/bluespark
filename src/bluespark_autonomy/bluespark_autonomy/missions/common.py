@@ -2,16 +2,16 @@
 common.py — building blocks shared by the test missions.
 
 Every test mission (start() ... surface_and_finish()):
-  0. takes the depth at the surface as zero (ZeroDepth: ArduSub's depth is
-     altitude above sea level, e.g. -2.53 m at the surface with an EKF origin
-     set), so start the mission with the vehicle out of the water or floating,
+  0. takes the depth at the surface as zero (ZeroDepth: the depth is from the
+     Bar30 pressure, which at the surface depends on the weather), so start
+     the mission with the vehicle out of the water or floating,
      disarmed. Then optionally waits start_delay_sec DISARMED (./bs detach:
      unplug the laptop, put the vehicle in the water),
   1. sets the Pixhawk's own depth hold: mode ALT_HOLD, and CONFIRMS it
      (fails if the Pixhawk does not switch, e.g. no depth sensor),
   2. arms (ArmRobot fails if the Pixhawk refuses, e.g. a pre-arm check),
   3. goes to target_depth, from above or below (ReachDepth: depth from the
-     Pixhawk, /mavros/vfr_hud); then the Pixhawk holds that depth,
+     Bar30 pressure, see BlackboardManager); then the Pixhawk holds that depth,
   4. moves open-loop (fixed PWM for a fixed time, MoveRC),
   5. goes up to surface_depth (ReachDepth), stops, disarms: it floats up the rest.
 In ALT_HOLD heave is a climb rate, not thrust, and a dead zone around 1500
