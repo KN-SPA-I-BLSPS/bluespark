@@ -1,7 +1,9 @@
 import py_trees
 from mavros_msgs.msg import OverrideRCIn, State, VfrHud
 from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Imu
 
+from bluespark_autonomy.angles import enu_yaw_to_heading, euler_deg
 from bluespark_interfaces.msg import DetectedObjectArray
 
 
@@ -85,7 +87,25 @@ class BlackboardManager:
             qos_profile_sensor_data
         )
 
+        ### AttitudeBlackboard (degrees, conventions in angles.py)
+        #   heading  compass: 0 = north, grows clockwise (turning right), 0..360
+        #   roll, pitch
+        # From /mavros/imu/data (EKF attitude), not VFR_HUD heading: same angle,
+        # but VFR_HUD truncates to whole degrees and has no roll / pitch.
+        # Not written until the first message: check exists("heading") first.
+        self.attitude_bb = py_trees.blackboard.Client(name="AttitudeManager", namespace="attitude")
+        for key in ("heading", "roll", "pitch"):
+            self.attitude_bb.register_key(key=key, access=py_trees.common.Access.WRITE)
+        self.imu_sub = self.node.create_subscription(
+            Imu,
+            '/mavros/imu/data',
+            self._imu_callback,
+            qos_profile_sensor_data
+        )
+
         ### ControlBlackboard
+        # NOTE: control/current_yaw is the yaw PWM last sent (RC override),
+        # NOT an angle. The yaw angle is attitude/heading.
         self.control_bb = py_trees.blackboard.Client(name="ControlManager", namespace="control")
         for axis in ["pitch", "roll", "heave", "yaw", "surge", "sway"]:
             self.control_bb.register_key(
@@ -114,6 +134,12 @@ class BlackboardManager:
     def _depth_callback(self, msg):
         self.depth_bb.raw_depth = msg.altitude
         self.depth_bb.current_depth = msg.altitude - self.depth_bb.surface_offset
+
+    def _imu_callback(self, msg):
+        roll, pitch, yaw_enu = euler_deg(msg.orientation)
+        self.attitude_bb.roll = roll
+        self.attitude_bb.pitch = pitch
+        self.attitude_bb.heading = enu_yaw_to_heading(yaw_enu)
 
     def _vision_callback(self, msg):
         detected_dict = {obj.label: obj for obj in msg.objects}

@@ -29,6 +29,7 @@ setup(
             # Test missions (one run each, ./bs mission <name>)
             'forward = bluespark_autonomy.missions.forward:main',
             'forwardTurnBack = bluespark_autonomy.missions.forwardTurnBack:main',
+            'sauvcQualification = bluespark_autonomy.missions.sauvcQualification:main',
             'depthHold = bluespark_autonomy.missions.depthHold:main',
             # Depth hold until Ctrl+C
             'depthHoldTest = bluespark_autonomy.missions.depthHoldTest:main',

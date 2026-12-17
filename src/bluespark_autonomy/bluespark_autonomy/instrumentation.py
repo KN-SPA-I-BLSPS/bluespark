@@ -7,7 +7,7 @@ Purpose: Autonomy trace points, logged to Zelos under the source "autonomy":
                    control/set_<axis> service was not ready
     bt/tick        tick count, duration, root status, running behaviour
     bt/status      status of every behaviour
-    blackboard     depth, armed state and flight mode as read by the tree
+    blackboard     depth, heading, armed state and flight mode as read by the tree
 
 Usage: call trace_mission(tree_manager, name) once after tree_manager.setup().
 All calls are no-ops unless ZELOS_ENABLED=1.
@@ -29,6 +29,7 @@ STATUS_TABLE = {code: status.value for status, code in STATUS_CODES.items()}
 # "blackboard" event field -> blackboard key written by BlackboardManager.
 BLACKBOARD_KEYS = {
     "depth_m": "/depth/current_depth",
+    "heading_deg": "/attitude/heading",
     "is_armed": "/state/is_armed",
     "flight_mode": "/state/flight_mode",
 }
@@ -121,6 +122,7 @@ class _TreeTracer:
 
         self._blackboard = trace.event(SOURCE, "blackboard", [
             Field("depth_m", float, "m"),
+            Field("heading_deg", float, "deg"),
             Field("is_armed", bool),
             Field("flight_mode", str),
         ])

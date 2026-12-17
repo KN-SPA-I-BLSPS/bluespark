@@ -8,6 +8,7 @@ from math import hypot
 
 import py_trees
 
+from bluespark_autonomy.angles import wrap180
 from bluespark_autonomy.instrumentation import trace_rc_cmd
 from bluespark_autonomy.pid.axis_controller import AxisController
 from bluespark_interfaces.srv import SetRCOverride
@@ -264,8 +265,12 @@ class ZeroDepth(py_trees.behaviour.Behaviour):
         super().__init__(name=name)
         self.depth_bb = self.attach_blackboard_client(name=self.name, namespace="depth")
         self.depth_bb.register_key(key="raw_depth", access=py_trees.common.Access.READ)
-        self.depth_bb.register_key(key="surface_offset", access=py_trees.common.Access.WRITE)
-        self.depth_bb.register_key(key="current_depth", access=py_trees.common.Access.WRITE)
+        self.depth_bb.register_key(
+            key="surface_offset", access=py_trees.common.Access.WRITE
+        )
+        self.depth_bb.register_key(
+            key="current_depth", access=py_trees.common.Access.WRITE
+        )
         self.state_bb = self.attach_blackboard_client(name=self.name, namespace="state")
         self.state_bb.register_key(key="is_armed", access=py_trees.common.Access.READ)
         self.sample_sec = sample_sec
@@ -281,13 +286,14 @@ class ZeroDepth(py_trees.behaviour.Behaviour):
 
     def update(self):
         if self.state_bb.exists("is_armed") and self.state_bb.is_armed:
-            self.feedback_message = "vehicle is armed: zero depth only at the surface, disarmed"
+            self.feedback_message = (
+                "vehicle is armed: zero depth only at the surface, disarmed"
+            )
             return py_trees.common.Status.FAILURE
         now = time.monotonic()
         if not self.depth_bb.exists("raw_depth"):
             if now - self.start_time >= self.no_depth_sec:
-                self.feedback_message = (
-                    f"no depth after {self.no_depth_sec:g} s (nothing on /mavros/vfr_hud)")
+                self.feedback_message = f"no depth after {self.no_depth_sec:g} s (nothing on /mavros/vfr_hud)"
                 return py_trees.common.Status.FAILURE
             return py_trees.common.Status.RUNNING
         if self.first_sample_time is None:
@@ -300,7 +306,8 @@ class ZeroDepth(py_trees.behaviour.Behaviour):
         self.depth_bb.current_depth = self.depth_bb.raw_depth - offset
         self.feedback_message = (
             f"surface reads {offset:.2f} m -> now 0.00 m "
-            f"({len(self.samples)} samples, {min(self.samples):.2f}..{max(self.samples):.2f} m)")
+            f"({len(self.samples)} samples, {min(self.samples):.2f}..{max(self.samples):.2f} m)"
+        )
         return py_trees.common.Status.SUCCESS
 
 
@@ -328,11 +335,22 @@ class ReachDepth(BaseRCBehaviour):
                        rise_only=True)
     """
 
-    def __init__(self, name, target_depth, dive_pwm, surface_pwm, tolerance=0.1,
-                 timeout_sec=30.0, rise_only=False, no_depth_sec=5.0):
+    def __init__(
+        self,
+        name,
+        target_depth,
+        dive_pwm,
+        surface_pwm,
+        tolerance=0.1,
+        timeout_sec=30.0,
+        rise_only=False,
+        no_depth_sec=5.0,
+    ):
         super().__init__(name=name, active_axes=["heave"])
         self.depth_bb = self.attach_blackboard_client(name=self.name, namespace="depth")
-        self.depth_bb.register_key(key="current_depth", access=py_trees.common.Access.READ)
+        self.depth_bb.register_key(
+            key="current_depth", access=py_trees.common.Access.READ
+        )
         self.target_depth = target_depth
         self.dive_pwm = dive_pwm
         self.surface_pwm = surface_pwm
@@ -344,7 +362,11 @@ class ReachDepth(BaseRCBehaviour):
         self.sent = None
 
     def _depth(self):
-        return self.depth_bb.current_depth if self.depth_bb.exists("current_depth") else None
+        return (
+            self.depth_bb.current_depth
+            if self.depth_bb.exists("current_depth")
+            else None
+        )
 
     def _heave(self, pwm):
         if pwm != self.sent:  # only on change
@@ -357,21 +379,22 @@ class ReachDepth(BaseRCBehaviour):
         depth = self._depth()
         self.logger.info(
             f"[{self.name}] depth now {'unknown' if depth is None else f'{depth:.2f} m'}, "
-            f"target {self.target_depth:.2f} m")
+            f"target {self.target_depth:.2f} m"
+        )
 
     def update(self):
         depth = self._depth()
         elapsed = time.monotonic() - self.start_time
         if depth is None:
             if elapsed >= self.no_depth_sec:
-                self.feedback_message = (
-                    f"no depth after {self.no_depth_sec:g} s (nothing on /mavros/vfr_hud)")
+                self.feedback_message = f"no depth after {self.no_depth_sec:g} s (nothing on /mavros/vfr_hud)"
                 return py_trees.common.Status.FAILURE
             return py_trees.common.Status.RUNNING
         if elapsed >= self.timeout_sec:
             self.feedback_message = (
                 f"not at {self.target_depth:.2f} m after {self.timeout_sec:g} s, "
-                f"depth {depth:.2f} m")
+                f"depth {depth:.2f} m"
+            )
             return py_trees.common.Status.FAILURE
         error = self.target_depth - depth  # negative: too shallow, go down
         there = error <= 0 if self.rise_only else abs(error) <= self.tolerance
@@ -381,4 +404,139 @@ class ReachDepth(BaseRCBehaviour):
             return py_trees.common.Status.SUCCESS
         self._heave(self.dive_pwm if error < 0 else self.surface_pwm)
         self.feedback_message = f"{depth:.2f} m -> {self.target_depth:.2f} m"
+        return py_trees.common.Status.RUNNING
+
+
+class TurnBy(BaseRCBehaviour):
+    """
+    Purpose:
+        Turns by angle_deg, closed loop on attitude/heading (IMU), in the
+        direction given by clockwise: True = right, False = left (seen from
+        above). angle_deg > 0, any size, also more than 180 or 360
+        (e.g. 360 = one full circle).
+        It counts how far it has already turned (each tick adds the change of
+        heading since the last one), so the direction never flips at 180 and
+        the 359 -> 0 wrap does not matter.
+        Far from the end yaw = 1500 +/- fast_pwm, within slow_zone_deg of it
+        1500 +/- slow_pwm (so it does not overshoot); past the end the sign
+        flips and it turns back. SUCCESS within tolerance_deg.
+        fast_pwm / slow_pwm are OFFSETS from 1500, not full PWMs.
+        Assumes yaw PWM above 1500 turns right: not confirmed yet.
+        FAILURE if not there after timeout_sec, or no heading at all after
+        no_heading_sec (nothing on /mavros/imu/data).
+        timeout_sec=None (default): proportional to the angle,
+        TIMEOUT_MARGIN x the expected time (EXPECTED_SEC_PER_180 for 180 deg),
+        at least MIN_TIMEOUT_SEC: 180 -> 20 s, 360 -> 40 s, 30 -> 10 s.
+        Pass timeout_sec to set it by hand.
+        The yaw PWM is sent every tick, so whatever else changed it is
+        overwritten within one tick; terminate() (BaseRCBehaviour) sends 1500.
+
+    Usage:
+        In ALT_HOLD (the Pixhawk keeps the depth), after arming.
+        Example:
+            TurnBy("Turn 180", angle_deg=180, clockwise=True)
+            TurnBy("Turn left 90", angle_deg=90, clockwise=False, fast_pwm=80, slow_pwm=50)
+            TurnBy("Two circles", angle_deg=720, clockwise=True)
+    """
+
+    # ~2 s per 180 deg seen so far (fast_pwm 100); the timeout allows 10x that.
+    EXPECTED_SEC_PER_180 = 2.0
+    TIMEOUT_MARGIN = 10.0
+    # Small angles: still time to start turning and to slow down at the end.
+    MIN_TIMEOUT_SEC = 10.0
+
+    def __init__(
+        self,
+        name: str,
+        angle_deg,
+        clockwise: bool,
+        fast_pwm=100,
+        slow_pwm=60,
+        slow_zone_deg=20.0,
+        tolerance_deg=5.0,
+        timeout_sec=None,
+        no_heading_sec=10.0,
+    ):
+        super().__init__(name, ["yaw"])
+        self.att_bb = self.attach_blackboard_client(name, namespace="attitude")
+        self.att_bb.register_key(key="heading", access=py_trees.common.Access.READ)
+        if angle_deg <= 0:
+            raise ValueError(f"{name}: angle_deg={angle_deg} must be > 0 "
+                             "(the direction is clockwise=True/False)")
+        self.angle_deg = angle_deg
+        self.clockwise = clockwise
+        # Signed turn used inside: + = right (clockwise), - = left.
+        self.turn = angle_deg if clockwise else -angle_deg
+        self.direction = "clockwise" if clockwise else "counter-clockwise"
+        self.fast_pwm = fast_pwm
+        self.slow_pwm = slow_pwm
+        self.slow_zone_deg = slow_zone_deg
+        self.tolerance_deg = tolerance_deg
+        if timeout_sec is None:
+            expected = self.EXPECTED_SEC_PER_180 * angle_deg / 180.0
+            timeout_sec = max(self.MIN_TIMEOUT_SEC, self.TIMEOUT_MARGIN * expected)
+        self.timeout_sec = timeout_sec
+        self.no_heading_sec = no_heading_sec
+
+    def initialise(self) -> None:
+        self.start_time = time.monotonic()
+        self.prev_heading = None  # heading in the last tick
+        self.turned = 0.0  # degrees turned so far, + = right
+        self.last_power = None  # only for logging a PWM change
+
+    def update(self) -> py_trees.common.Status:
+        elapsed = time.monotonic() - self.start_time
+
+        if not self.att_bb.exists("heading"):
+            if elapsed > self.no_heading_sec:
+                self.feedback_message = (
+                    f"no heading after {self.no_heading_sec:g} s (nothing on /mavros/imu/data)")
+                return py_trees.common.Status.FAILURE
+            return py_trees.common.Status.RUNNING
+
+        heading = self.att_bb.get("heading")
+        if self.prev_heading is None:
+            self.logger.info(
+                f"[{self.name}] heading {heading:.1f}, turn {self.angle_deg:g} {self.direction}, "
+                f"timeout {self.timeout_sec:g} s")
+        else:
+            # Change since the last tick, -180..180: 350 -> 10 is +20 (right).
+            # Fine as long as it turns less than 180 deg in one tick (100 ms).
+            self.turned += wrap180(heading - self.prev_heading)
+        self.prev_heading = heading
+
+        remaining = self.turn - self.turned  # + = still to turn right
+
+        if elapsed > self.timeout_sec:
+            self.feedback_message = (
+                f"timeout {self.timeout_sec:g} s, turned {self.turned:+.1f} of "
+                f"{self.turn:+g}, heading {heading:.1f}")
+            return py_trees.common.Status.FAILURE
+
+        if abs(remaining) < self.tolerance_deg:
+            self.feedback_message = (
+                f"turned {self.turned:+.1f} of {self.turn:+g}, heading {heading:.1f}, "
+                f"in {elapsed:.1f} s")
+            return py_trees.common.Status.SUCCESS
+
+        power = 1500
+        orientation = 1
+
+        if remaining < 0:
+            orientation = -1
+
+        if abs(remaining) > self.slow_zone_deg:
+            power += self.fast_pwm * orientation
+        else:
+            power += self.slow_pwm * orientation
+
+        self._send_single_pwm("yaw", power)
+
+        if power != self.last_power:
+            self.logger.info(f"[{self.name}] yaw {power} (still {remaining:+.1f})")
+            self.last_power = power
+        self.feedback_message = (
+            f"turned {self.turned:+.1f} of {self.turn:+g}, heading {heading:.1f}, "
+            f"yaw {power}")
+
         return py_trees.common.Status.RUNNING
