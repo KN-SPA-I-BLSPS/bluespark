@@ -8,7 +8,7 @@ from bluespark_autonomy.missions.common import finish, params, pause, start_in_a
 
 DEFAULTS = {
     "start_delay_sec": 0.0,
-    "dive_pwm": 1600,
+    "dive_pwm": 1400,
     "dive_sec": 3.0,
     "surge_pwm": 1700,
     "forward_sec": 10.0,
@@ -16,7 +16,7 @@ DEFAULTS = {
     "turn_clockwise": True,
     "turn_pwm_offset": 100,
     "pause_sec": 2.0,
-    "surface_pwm": 1400,
+    "surface_pwm": 1600,
     "surface_sec": 3.0,
 }
 

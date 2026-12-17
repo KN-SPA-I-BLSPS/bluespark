@@ -1,3 +1,5 @@
+import time
+
 import py_trees
 from mavros_msgs.msg import OverrideRCIn, State, VfrHud
 from rclpy.qos import qos_profile_sensor_data
@@ -90,11 +92,12 @@ class BlackboardManager:
         ### AttitudeBlackboard (degrees, conventions in angles.py)
         #   heading  compass: 0 = north, grows clockwise (turning right), 0..360
         #   roll, pitch
+        #   stamp    time.monotonic() of the last message, to notice a dead IMU
         # From /mavros/imu/data (EKF attitude), not VFR_HUD heading: same angle,
         # but VFR_HUD truncates to whole degrees and has no roll / pitch.
         # Not written until the first message: check exists("heading") first.
         self.attitude_bb = py_trees.blackboard.Client(name="AttitudeManager", namespace="attitude")
-        for key in ("heading", "roll", "pitch"):
+        for key in ("heading", "roll", "pitch", "stamp"):
             self.attitude_bb.register_key(key=key, access=py_trees.common.Access.WRITE)
         self.imu_sub = self.node.create_subscription(
             Imu,
@@ -140,6 +143,7 @@ class BlackboardManager:
         self.attitude_bb.roll = roll
         self.attitude_bb.pitch = pitch
         self.attitude_bb.heading = enu_yaw_to_heading(yaw_enu)
+        self.attitude_bb.stamp = time.monotonic()
 
     def _vision_callback(self, msg):
         detected_dict = {obj.label: obj for obj in msg.objects}

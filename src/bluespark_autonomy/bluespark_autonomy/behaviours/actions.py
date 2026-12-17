@@ -421,9 +421,10 @@ class TurnBy(BaseRCBehaviour):
         1500 +/- slow_pwm (so it does not overshoot); past the end the sign
         flips and it turns back. SUCCESS within tolerance_deg.
         fast_pwm / slow_pwm are OFFSETS from 1500, not full PWMs.
-        Assumes yaw PWM above 1500 turns right: not confirmed yet.
-        FAILURE if not there after timeout_sec, or no heading at all after
-        no_heading_sec (nothing on /mavros/imu/data).
+        Yaw PWM above 1500 turns right.
+        FAILURE if not there after timeout_sec, no heading at all after
+        no_heading_sec (nothing on /mavros/imu/data), or the heading stops
+        updating for stale_heading_sec (IMU lost during the turn).
         timeout_sec=None (default): proportional to the angle,
         TIMEOUT_MARGIN x the expected time (EXPECTED_SEC_PER_180 for 180 deg),
         at least MIN_TIMEOUT_SEC: 180 -> 20 s, 360 -> 40 s, 30 -> 10 s.
@@ -456,10 +457,12 @@ class TurnBy(BaseRCBehaviour):
         tolerance_deg=5.0,
         timeout_sec=None,
         no_heading_sec=10.0,
+        stale_heading_sec=1.0,
     ):
         super().__init__(name, ["yaw"])
         self.att_bb = self.attach_blackboard_client(name, namespace="attitude")
         self.att_bb.register_key(key="heading", access=py_trees.common.Access.READ)
+        self.att_bb.register_key(key="stamp", access=py_trees.common.Access.READ)
         if angle_deg <= 0:
             raise ValueError(f"{name}: angle_deg={angle_deg} must be > 0 "
                              "(the direction is clockwise=True/False)")
@@ -477,6 +480,7 @@ class TurnBy(BaseRCBehaviour):
             timeout_sec = max(self.MIN_TIMEOUT_SEC, self.TIMEOUT_MARGIN * expected)
         self.timeout_sec = timeout_sec
         self.no_heading_sec = no_heading_sec
+        self.stale_heading_sec = stale_heading_sec
 
     def initialise(self) -> None:
         self.start_time = time.monotonic()
@@ -493,6 +497,13 @@ class TurnBy(BaseRCBehaviour):
                     f"no heading after {self.no_heading_sec:g} s (nothing on /mavros/imu/data)")
                 return py_trees.common.Status.FAILURE
             return py_trees.common.Status.RUNNING
+
+        # An old heading looks like "not turned yet" and would keep the yaw on.
+        age = time.monotonic() - self.att_bb.get("stamp")
+        if age > self.stale_heading_sec:
+            self.feedback_message = (
+                f"heading not updated for {age:.1f} s (/mavros/imu/data stopped)")
+            return py_trees.common.Status.FAILURE
 
         heading = self.att_bb.get("heading")
         if self.prev_heading is None:
