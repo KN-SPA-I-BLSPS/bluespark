@@ -92,8 +92,17 @@ COPY docker/pyproject.toml docker/uv.lock /opt/bluespark-deps/
 # the export already lists every dependency). unsafe-best-match lets torch come
 # from the PyTorch CPU index and the rest from PyPI; the hashes make sure each
 # file is the one in the lock, whichever index serves it.
+# setuptools stays the one from apt (68, what ROS Jazzy's colcon expects): the
+# lock has a newer one (torch wants it, only for compiling extensions), and
+# setuptools >= 80 cannot undo the `develop` that the apt one leaves in build/.
+# With different setuptools in base and full, every switch of IMAGE_TAG on one
+# checkout (bench on -base, dev container on full) would break `colcon build`
+# ("error: option --uninstall not recognized"). Images built before this fix
+# (an older IMAGE_TAG=<hash>, a local bluespark:dev) still have the new one:
+# after switching to or from one, `rm -rf build install` once.
 RUN cd /opt/bluespark-deps \
-    && uv export --frozen --no-emit-project --emit-index-url -o /tmp/requirements.txt \
+    && uv export --frozen --no-emit-project --emit-index-url --no-emit-package setuptools \
+        -o /tmp/requirements.txt \
     && uv pip install --no-deps --require-hashes --index-strategy unsafe-best-match \
         -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
@@ -105,8 +114,15 @@ FROM base AS full
 
 # Vision on top of base: YOLO (ultralytics) on the CPU with torch CPU-only.
 # (When vision moves to the Hailo accelerator, HailoRT replaces torch here.)
+# OpenCV stays the one from apt (python3-opencv, what cv_bridge is built
+# against), like setuptools above: ultralytics asks for opencv-python, which
+# would shadow it in full only, so cv2 would differ between base and full.
+# YOLO_AUTOINSTALL=false: ultralytics must not pip-install it (or anything
+# else) by itself at run time on a Pi that has internet.
+ENV YOLO_AUTOINSTALL=false
 RUN cd /opt/bluespark-deps \
-    && uv export --frozen --no-emit-project --emit-index-url --extra vision -o /tmp/requirements.txt \
+    && uv export --frozen --no-emit-project --emit-index-url --no-emit-package setuptools \
+        --no-emit-package opencv-python --extra vision -o /tmp/requirements.txt \
     && uv pip install --no-deps --require-hashes --index-strategy unsafe-best-match \
         -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt

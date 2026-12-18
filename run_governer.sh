@@ -23,9 +23,18 @@ WORKSPACE=$(dirname "$(realpath "$0")")
 echo "-- Loading base ROS 2 environment --"
 source /opt/ros/jazzy/setup.bash
 
+# Prod runs as root, but bench / dev build on the same checkout as your user:
+# give what root creates in the checkout back to its owner, or their
+# `colcon build` fails with "Permission denied" on log/ build/ install/.
+give_back() {
+    [ "$(id -u)" -eq 0 ] || return 0
+    chown -R "$(stat -c %u:%g "$WORKSPACE")" "$@" 2>/dev/null
+}
+
 echo "-- Building the workspace --"
 cd "$WORKSPACE"
-colcon build --symlink-install
+colcon build --symlink-install --parallel-workers 2
+give_back build install log
 
 echo "-- Loading built BlueSpark environment --"
 source "$WORKSPACE/install/setup.bash"
@@ -42,6 +51,7 @@ mkdir -p "$SESSION"
     echo "mode      prod  (run_governer.sh)"
     echo "git       $(git -C "$WORKSPACE" rev-parse --short HEAD 2>/dev/null) on $(git -C "$WORKSPACE" rev-parse --abbrev-ref HEAD 2>/dev/null)"
 } > "$SESSION/session_info.txt"
+give_back "$WORKSPACE/logs" "$SESSION"
 echo "-- Session log: $SESSION/timeline.log --"
 
 # The single launch process we supervise (instead of many node PIDs).
@@ -110,6 +120,7 @@ cleanup() {
     echo "-- Ctrl+C received in terminal --"
     disarm
     stop_stack_gracefully
+    give_back "$SESSION"   # timeline.log etc., written by root while running
     exit 0
 }
 

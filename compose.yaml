@@ -54,6 +54,9 @@ services:
   #   governer            -> run_governer.sh: builds, launches governer.launch.py,
   #                          supervises (restart on crash, disarm on exit)
   # The governer ARMS AND RUNS THE MISSION by itself when it starts.
+  # Runs as root (hardware access: I2C, GPIO, cameras), but gives build/,
+  # install/, log/ (and logs/) back to the owner of the checkout after building,
+  # so bench / dev (your user) can build on the same checkout afterwards.
   bluespark:
     <<: [*image, *host]
     profiles: [prod]
@@ -75,7 +78,10 @@ services:
         elif [ "$$WHICH_RPI" = "governer" ]; then
           exec bash /workspace/run_governer.sh ;
         else
-          colcon build --symlink-install --parallel-workers 2 &&
+          colcon build --symlink-install --parallel-workers 2 ;
+          rc=$$? ;
+          chown -R "$$(stat -c %u:%g /workspace)" build install log 2>/dev/null ;
+          [ $$rc -eq 0 ] || exit $$rc ;
           source /workspace/install/setup.bash &&
           exec ros2 launch bluespark_bringup $${WHICH_RPI}.launch.py ;
         fi
