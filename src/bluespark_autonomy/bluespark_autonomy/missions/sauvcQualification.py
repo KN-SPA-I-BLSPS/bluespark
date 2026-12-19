@@ -12,7 +12,7 @@ DEFAULTS = {
     "dive_sec": 3.0,
     "surge_pwm": 1700,
     "forward_sec": 10.0,
-    "turn_deg": 180.0,
+    "turn_deg": 165.0,
     "turn_clockwise": True,
     "turn_pwm_offset": 100,
     "pause_sec": 2.0,
